@@ -6,11 +6,14 @@ use Illuminate\Support\Facades\DB;
 
 class MenuCatalog
 {
-    public function data(object $store, bool $promotions = true): array
+    public function data(object $store, bool $publicMenu = true): array
     {
         $products = DB::table('products')->leftJoin('catalog_categories', function ($join) {
             $join->on('catalog_categories.id', '=', 'products.category_id')->on('catalog_categories.store_id', '=', 'products.store_id');
         })->where('products.tenant_id', $store->tenant_id)->where('products.store_id', $store->id)->where('products.available', true)->select('products.*')->orderByRaw('COALESCE(catalog_categories.sort_order, 9999)')->orderBy('products.category')->orderBy('products.sort_order')->orderBy('products.name')->get();
+        if ($publicMenu) {
+            $products = $products->filter(fn (object $product): bool => app(ProductSaleHours::class)->isAvailable($product, $store));
+        }
         $variants = DB::table('product_variants')->whereIn('product_id', $products->pluck('id'))->where('available', true)->orderBy('price_cents')->orderBy('id')->get()->groupBy('product_id');
         $flavors = DB::table('pizza_flavors')->whereIn('product_id', $products->pluck('id'))->where('available', true)->orderBy('name')->get()->groupBy('product_id');
         $combos = [];
@@ -35,7 +38,7 @@ class MenuCatalog
 
             return true;
         });
-        $offers = $promotions ? app(ProductPromotions::class)->active($store) : collect();
+        $offers = $publicMenu ? app(ProductPromotions::class)->active($store) : collect();
         foreach ($products as $product) {
             $product->promotion_bps = $offers->get($product->id)?->basis_points ?? 0;
             $product->display_price_cents = ProductPromotions::price($product->price_cents, $product->promotion_bps);

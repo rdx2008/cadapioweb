@@ -39,6 +39,7 @@ use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\ProductPromotionController;
 use App\Http\Controllers\ProductRecipeController;
+use App\Http\Controllers\ProductSaleHoursController;
 use App\Http\Controllers\ProductSalesController;
 use App\Http\Controllers\ReferralController;
 use App\Http\Controllers\StaffOperationController;
@@ -244,6 +245,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/bi/order-costs', [OrderCostReportController::class, 'index'])->name('order-costs.index');
         Route::get('/bi/order-costs/export', [OrderCostReportController::class, 'export'])->name('order-costs.export');
         Route::get('/catalog', [CatalogController::class, 'index'])->name('catalog.index');
+        Route::get('/products/{id}/sale-hours', [ProductSaleHoursController::class, 'edit'])->whereNumber('id')->name('sale-hours.edit');
+        Route::post('/products/{id}/sale-hours', [ProductSaleHoursController::class, 'save'])->whereNumber('id')->name('sale-hours.save');
         Route::get('/catalog/promotions/{storeId}', [ProductPromotionController::class, 'index'])->whereNumber('storeId')->name('promotions.index');
         Route::post('/catalog/promotions/{storeId}', [ProductPromotionController::class, 'create'])->whereNumber('storeId')->name('promotions.create');
         Route::post('/catalog/promotions/{storeId}/{id}', [ProductPromotionController::class, 'availability'])->whereNumber(['storeId', 'id'])->name('promotions.availability');
