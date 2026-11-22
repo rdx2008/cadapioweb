@@ -41,9 +41,10 @@ class CashRegister
                 return $existing->id;
             }
             abort_if($this->current($store->id) !== null, 409, 'Esta loja já tem um caixa aberto.');
+            $blind = (bool) DB::table('stores')->where('id', $store->id)->value('cash_blind_closing');
             $id = DB::table('cash_sessions')->insertGetId(['tenant_id' => $store->tenant_id, 'store_id' => $store->id, 'open_store_id' => $store->id, 'opened_by' => $userId,
-                'request_key' => $key, 'opening_cents' => $opening, 'opened_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
-            Audit::record('cash.open', ['session_id' => $id, 'opening_cents' => $opening], $store->tenant_id);
+                'request_key' => $key, 'opening_cents' => $opening, 'blind_closing' => $blind, 'opened_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+            Audit::record('cash.open', ['session_id' => $id, 'opening_cents' => $opening, 'blind_closing' => $blind], $store->tenant_id);
 
             return $id;
         }, 3);
@@ -145,6 +146,9 @@ class CashRegister
             abort_if(DB::table('cash_sessions')->where('close_key', $key)->where('id', '!=', $session->id)->exists(), 409, 'Esta confirmação já foi usada em outro turno.');
             $totals = $this->totals($current);
             $difference = $counted - $totals['expected'];
+            if ($current->blind_closing && trim($note) === '') {
+                throw ValidationException::withMessages(['closing_note' => 'Registre uma observação da contagem para concluir o fechamento cego.']);
+            }
             if ($difference !== 0 && trim($note) === '') {
                 throw ValidationException::withMessages(['closing_note' => 'Explique a diferença entre o dinheiro contado e o esperado.']);
             }

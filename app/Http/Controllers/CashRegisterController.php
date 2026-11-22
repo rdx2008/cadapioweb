@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Services\CashRegister;
+use App\Services\Inventory;
 use App\Services\TenantState;
+use App\Support\Audit;
 use App\Support\MoneyInput;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -45,7 +47,21 @@ class CashRegisterController extends Controller
             ->where('cash_sessions.tenant_id', $user->tenant_id)->whereIn('cash_sessions.store_id', $stores->pluck('id'))
             ->select('cash_sessions.*', 'stores.name as store_name', 'users.name as operator_name')->orderByDesc('cash_sessions.id')->paginate(20);
 
-        return response()->view('cash.index', ['stores' => $stores, 'active' => DB::table('cash_sessions')->whereIn('open_store_id', $stores->pluck('id'))->get()->keyBy('store_id'), 'history' => $history])->header('Cache-Control', 'private, no-store');
+        return response()->view('cash.index', ['canConfigure' => $user->role === 'owner', 'stores' => $stores, 'active' => DB::table('cash_sessions')->whereIn('open_store_id', $stores->pluck('id'))->get()->keyBy('store_id'), 'history' => $history])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function policy(Request $request, int $id, Inventory $access): RedirectResponse
+    {
+        $data = $request->validate(['blind_closing' => 'required|boolean', 'revision' => 'required|integer|min:0|max:1000000000', 'confirmed' => 'accepted']);
+        DB::transaction(function () use ($request, $id, $access, $data): void {
+            $user = $access->member($request->user(), true);
+            $store = DB::table('stores')->where('tenant_id', $user->tenant_id)->where('id', $id)->lockForUpdate()->firstOrFail();
+            abort_unless($store->cash_policy_revision === (int) $data['revision'], 409, 'A configuração do caixa mudou. Atualize a página.');
+            DB::table('stores')->where('id', $id)->update(['cash_blind_closing' => (bool) $data['blind_closing'], 'cash_policy_revision' => $store->cash_policy_revision + 1, 'updated_at' => now()]);
+            Audit::record('cash.policy', ['store_id' => $id, 'blind_closing' => (bool) $data['blind_closing'], 'revision' => $store->cash_policy_revision + 1], $user->tenant_id);
+        }, 3);
+
+        return redirect()->route('cash.index')->with('success', 'Configuração salva para os próximos turnos. Caixas já abertos mantêm a regra da abertura.');
     }
 
     public function open(Request $request, CashRegister $cash): RedirectResponse
@@ -65,12 +81,13 @@ class CashRegisterController extends Controller
     private function data(Request $request, int $id, CashRegister $cash): array
     {
         $session = $this->session($request, $id);
+        $blind = ! $session->closed_at && $session->blind_closing && $this->member($request)->role !== 'owner';
         $refunds = DB::table('cash_entries')->where('kind', 'refund')->select('order_id');
 
-        return ['session' => $session, 'store' => DB::table('stores')->find($session->store_id),
+        return ['blind' => $blind, 'session' => $session, 'store' => DB::table('stores')->find($session->store_id),
             'operator' => DB::table('users')->find($session->opened_by), 'closer' => $session->closed_by ? DB::table('users')->find($session->closed_by) : null,
-            'totals' => $session->closed_at ? json_decode($session->closing_totals, true, flags: JSON_THROW_ON_ERROR) : $cash->totals($session),
-            'entries' => DB::table('cash_entries')->join('users', 'users.id', '=', 'cash_entries.user_id')->where('cash_session_id', $id)->select('cash_entries.*', 'users.name as operator_name')->orderByDesc('cash_entries.id')->paginate(40),
+            'totals' => $blind ? null : ($session->closed_at ? json_decode($session->closing_totals, true, flags: JSON_THROW_ON_ERROR) : $cash->totals($session)),
+            'entries' => $blind ? null : DB::table('cash_entries')->join('users', 'users.id', '=', 'cash_entries.user_id')->where('cash_session_id', $id)->select('cash_entries.*', 'users.name as operator_name')->orderByDesc('cash_entries.id')->paginate(40),
             'refundable' => $session->closed_at ? collect() : DB::table('cash_entries')->join('orders', 'orders.id', '=', 'cash_entries.order_id')->where('cash_entries.store_id', $session->store_id)->where('kind', 'sale')->where('orders.status', 'cancelled')->whereNotIn('orders.id', $refunds)->selectRaw("orders.id, SUM(cash_entries.amount_cents) as amount_cents, CASE WHEN COUNT(DISTINCT cash_entries.payment_method) > 1 THEN 'mixed' ELSE MIN(cash_entries.payment_method) END as payment_method")->groupBy('orders.id')->orderByDesc('orders.id')->limit(30)->get()];
     }
 

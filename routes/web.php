@@ -137,6 +137,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/dining/tabs/{id}/orders/{orderId}/serve', [DiningRoomController::class, 'serve'])->whereNumber(['id', 'orderId'])->name('dining.serve');
     Route::post('/dining/tabs/{id}/close', [DiningRoomController::class, 'close'])->whereNumber('id')->middleware('throttle:10,1,dining-close:')->name('dining.close');
     Route::get('/cash', [CashRegisterController::class, 'index'])->name('cash.index');
+    Route::post('/cash/stores/{id}/policy', [CashRegisterController::class, 'policy'])->whereNumber('id')->name('cash.policy');
     Route::post('/cash', [CashRegisterController::class, 'open'])->middleware('throttle:10,1,cash-open:')->name('cash.open');
     Route::get('/cash/{id}', [CashRegisterController::class, 'show'])->whereNumber('id')->name('cash.show');
     Route::get('/cash/{id}/print', [CashRegisterController::class, 'print'])->whereNumber('id')->name('cash.print');
