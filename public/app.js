@@ -345,6 +345,8 @@ document.querySelectorAll("[data-tracking-url]").forEach((panel) => {
         running = true;
         try {
             const data = await readLiveJson(panel.dataset.trackingUrl);
+            const repeatOrder = panel.querySelector('[data-repeat-order]');
+            if (repeatOrder) repeatOrder.hidden = data.status !== 'completed';
             panel.querySelector("[data-tracking-status]").textContent =
                 labels[data.status] || data.status;
             panel.querySelector("[data-tracking-payment]").textContent =

@@ -88,7 +88,9 @@ class CheckoutQuote
                     $options[] = ['group' => $group->name, 'name' => $option->name, 'price_cents' => (int) $option->price_cents];
                 }
             }
-            $lines[] = ['name' => $product->name, 'quantity' => (int) $quantity, 'unit_cents' => $unit, 'options' => $options, 'kitchen_station' => $product->kitchen_station ?? null];
+            $reorderEntry = ['version' => 1, 'entry' => ['product_id' => (int) $product->id, 'quantity' => (int) $quantity, 'variant_id' => isset($entry['variant_id']) ? (int) $entry['variant_id'] : null,
+                'choices' => $chosen, 'flavors' => array_values($entry['flavors'] ?? []), 'combo_choices' => $entry['combo_choices'] ?? []]];
+            $lines[] = ['name' => $product->name, 'quantity' => (int) $quantity, 'unit_cents' => $unit, 'options' => $options, 'kitchen_station' => $product->kitchen_station ?? null, 'reorder_entry' => json_encode($reorderEntry, JSON_THROW_ON_ERROR)];
             $stockLines[] = compact('product', 'entry');
             $subtotal += $unit * $quantity;
             $this->require(count($lines) <= 50 && $subtotal <= 100000000, 'O pedido excede o limite de 50 itens ou o valor máximo permitido.');

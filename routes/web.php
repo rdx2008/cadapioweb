@@ -42,6 +42,7 @@ use App\Http\Controllers\ProductRecipeController;
 use App\Http\Controllers\ProductSaleHoursController;
 use App\Http\Controllers\ProductSalesController;
 use App\Http\Controllers\ReferralController;
+use App\Http\Controllers\RepeatOrderController;
 use App\Http\Controllers\StaffOperationController;
 use App\Http\Controllers\StoreAddressController;
 use App\Http\Controllers\StoreFinanceController;
@@ -68,6 +69,8 @@ Route::post('/cardapio/{slug}/review', [MenuController::class, 'review'])->middl
 Route::get('/cardapio/{slug}/review/{draftId}', [MenuController::class, 'reviewPage']);
 Route::post('/cardapio/{slug}', [MenuController::class, 'checkout'])->middleware('throttle:20,1,cardapio-slug:');
 Route::get('/pedido/{id}', [MenuController::class, 'tracking'])->name('orders.tracking');
+Route::get('/pedido/{id}/repetir', [RepeatOrderController::class, 'preview'])->whereUuid('id')->middleware('throttle:20,1,repeat-order-preview:')->name('orders.repeat');
+Route::post('/pedido/{id}/repetir', [RepeatOrderController::class, 'prepare'])->whereUuid('id')->middleware('throttle:10,1,repeat-order-prepare:')->name('orders.repeat.prepare');
 Route::post('/pedido/{id}/avaliacao', [OrderFeedbackController::class, 'submit'])->whereUuid('id')->middleware('throttle:10,1,order-feedback:')->name('feedback.submit');
 Route::get('/pr/{reference}', [PaymentController::class, 'returned'])->middleware('throttle:20,1,pr-reference:');
 Route::post('/wp/{provider}/{secret?}', [PaymentController::class, 'webhook'])->whereIn('provider', ['i', 'p'])->middleware('throttle:120,1,wp-provider-secret:');
