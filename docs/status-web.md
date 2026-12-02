@@ -202,6 +202,12 @@ Auditoria registra somente Merchant UUID e códigos HTTP. Coleta não vincula lo
 
 Validação: 34 testes PHP de conexão, recebimento, ações e diagnóstico aprovados; quatro novos cobrem 403 HTML com reference/CF-Ray, consulta independente de status, ocultação de segredos/cookies, restrição de acesso/UUID/confirmação/limite, timeout, truncamento e ausência de redirecionamento/vínculo/polling. Pint e compilação de templates/rotas concluídos. Sem nova dependência ou migration. Coleta real no Coolify depende de publicação/redeploy e acionamento do botão; não foi feita chamada real ao iFood nesta validação.
 
+## WhatsApp fase 1: conexão confiável — 01/12/2026
+
+QR renovado automaticamente com acompanhamento ao vivo da conexão, conferência do número efetivamente conectado, desconexão e troca de número controladas, histórico de eventos, webhook com estado e QR, conferência periódica de todas as conexões (`whatsapp:reconcile`), aviso de queda no painel do proprietário e teste do servidor no admin. Isolamento por empresa testado; equipe de loja sem acesso.
+
+Pendente: envio de avisos de pedido com fila e autorização do cliente (fase 2), caixa de entrada e atendimento humano (fase 3), modo oficial WABA (fase 4), validação dos formatos da Evolution 2.3.7 em servidor real e notificação fora do painel (e-mail) quando a sessão cair.
+
 ## NFC-e direta na SEFAZ — 01/12/2026
 
 Integração fiscal própria, sem provedor, com `sped-nfe` e `sped-da`. Por loja: dados do emitente, regime, CSC, série e numeração, certificado A1 criptografado, ambiente e modo de emissão. Padrão fiscal da loja com sobreposição por produto (NCM, CEST, CFOP, origem, ICMS, PIS, COFINS, unidade). Emissão manual no pedido ou automática para pedidos pagos após a ativação. Fila com número reservado, consulta por chave antes de reenviar, nova tentativa de nota rejeitada, cancelamento, XML, DANFCE e histórico. Painel Notas fiscais com filtros. Acesso somente do proprietário; isolamento por empresa testado.

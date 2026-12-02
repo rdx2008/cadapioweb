@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\CashRegister;
 use App\Services\DashboardSummary;
 use App\Services\DispatchService;
+use App\Services\EvolutionService;
 use App\Services\FareCalculator;
 use App\Services\KitchenPrintQueue;
 use App\Services\OnlinePayment;
@@ -14,9 +15,11 @@ use App\Services\OrderProduction;
 use App\Services\OrderScheduling;
 use App\Support\Audit;
 use App\Support\MoneyInput;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class PlatformController extends Controller
 {
@@ -100,6 +103,26 @@ class PlatformController extends Controller
         }Audit::record('evolution.configured');
 
         return back()->with('success', 'Servidor salvo. A chave não será exibida.');
+    }
+
+    public function evolutionTest(EvolutionService $evolution)
+    {
+        try {
+            $response = $evolution->ping();
+        } catch (ValidationException $e) {
+            return back()->withErrors(['evolution' => 'Salve a URL e a chave do servidor antes de testar.']);
+        } catch (ConnectionException) {
+            return back()->withErrors(['evolution' => 'O servidor Evolution não respondeu. Confira a URL e se o serviço está no ar.']);
+        }
+        if (in_array($response->status(), [401, 403], true)) {
+            return back()->withErrors(['evolution' => 'O servidor respondeu, mas recusou a chave administrativa.']);
+        }
+        if (! $response->successful()) {
+            return back()->withErrors(['evolution' => 'O servidor respondeu com erro ('.$response->status().'). Confira a versão e a URL.']);
+        }
+        Audit::record('evolution.tested');
+
+        return back()->with('success', 'Servidor Evolution respondeu e aceitou a chave.');
     }
 
     public function dashboard(Request $request)

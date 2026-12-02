@@ -2,33 +2,111 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * Thin client of the central Evolution API server (v2). The administrative key never leaves the backend.
+ */
 class EvolutionService
 {
-    public function connect(object $connection): array
+    public function isConfigured(): bool
+    {
+        return DB::table('settings')->where('key', 'evolution_url')->exists() && DB::table('settings')->where('key', 'evolution_key')->exists();
+    }
+
+    private function base(): string
     {
         $url = DB::table('settings')->where('key', 'evolution_url')->value('value');
-        $key = DB::table('settings')->where('key', 'evolution_key')->value('value');
-        if (! $url || ! $key) {
+        if (! $url || ! DB::table('settings')->where('key', 'evolution_key')->exists()) {
             throw ValidationException::withMessages(['whatsapp' => 'Administrador precisa configurar o servidor Evolution.']);
         }
+
+        return rtrim($url, '/');
+    }
+
+    private function client(): PendingRequest
+    {
+        $this->base();
+
+        return Http::withHeaders(['apikey' => Crypt::decryptString(DB::table('settings')->where('key', 'evolution_key')->value('value'))])->timeout(15)->connectTimeout(5)->acceptJson();
+    }
+
+    /**
+     * Creates the instance when it does not exist yet and returns the answer that carries a fresh QR code.
+     *
+     * @return array<string, mixed>
+     */
+    public function connect(object $connection): array
+    {
         if ($connection->mode !== 'qr') {
             throw ValidationException::withMessages(['whatsapp' => 'WABA requer credenciais e onboarding Meta. Conexão registrada como pendente de homologação.']);
         }
-        $client = Http::withHeaders(['apikey' => Crypt::decryptString($key)])->timeout(15)->connectTimeout(5)->acceptJson();
+        $url = $this->base();
+        $client = $this->client();
         $state = $client->get($url.'/instance/connectionState/'.$connection->instance);
         if ($state->status() === 404) {
-            $created = $client->post($url.'/instance/create', ['instanceName' => $connection->instance, 'integration' => 'WHATSAPP-BAILEYS', 'qrcode' => true, 'number' => $connection->phone, 'webhook' => ['url' => url('/webhooks/evolution/'.$connection->id), 'headers' => ['x-webhook-token' => Crypt::decryptString($connection->secret)], 'enabled' => true, 'events' => ['CONNECTION_UPDATE']]]);
-            $created->throw();
+            $client->post($url.'/instance/create', ['instanceName' => $connection->instance, 'integration' => 'WHATSAPP-BAILEYS', 'qrcode' => true, 'number' => $connection->phone, 'webhook' => ['url' => url('/webhooks/evolution/'.$connection->id), 'byEvents' => false, 'base64' => false, 'headers' => ['x-webhook-token' => Crypt::decryptString($connection->secret)], 'enabled' => true, 'events' => ['CONNECTION_UPDATE', 'QRCODE_UPDATED']]])->throw();
         } elseif (! $state->successful()) {
             $state->throw();
         }
         $result = $client->get($url.'/instance/connect/'.$connection->instance)->throw()->json();
 
         return is_array($result) ? $result : [];
+    }
+
+    /**
+     * Current state of the instance: open, connecting or close. Null when the server does not know the instance.
+     */
+    public function state(string $instance): ?string
+    {
+        $response = $this->client()->get($this->base().'/instance/connectionState/'.$instance);
+        if ($response->status() === 404) {
+            return null;
+        }
+        $response->throw();
+        $state = data_get($response->json(), 'instance.state') ?? data_get($response->json(), 'state');
+
+        return is_string($state) ? $state : null;
+    }
+
+    /**
+     * Phone (digits only) and profile name of the WhatsApp account that actually scanned the QR code.
+     *
+     * @return array{phone: string|null, name: string|null}
+     */
+    public function account(string $instance): array
+    {
+        $response = $this->client()->get($this->base().'/instance/fetchInstances', ['instanceName' => $instance])->throw()->json();
+        $item = is_array($response) ? (array_is_list($response) ? ($response[0] ?? []) : $response) : [];
+        $item = is_array($item) ? (isset($item['instance']) && is_array($item['instance']) ? $item['instance'] : $item) : [];
+        $jid = $item['ownerJid'] ?? $item['owner'] ?? $item['number'] ?? null;
+        $phone = is_string($jid) ? preg_replace('/\D+/', '', explode('@', explode(':', $jid)[0])[0]) : null;
+        $name = $item['profileName'] ?? null;
+
+        return ['phone' => $phone !== '' ? $phone : null, 'name' => is_string($name) ? $name : null];
+    }
+
+    /**
+     * Ends the WhatsApp session of the instance. A session that is already closed is not an error.
+     */
+    public function logout(string $instance): void
+    {
+        $response = $this->client()->delete($this->base().'/instance/logout/'.$instance);
+        if (! in_array($response->status(), [400, 404], true)) {
+            $response->throw();
+        }
+    }
+
+    /**
+     * Confirms that the server answers and accepts the administrative key.
+     */
+    public function ping(): Response
+    {
+        return $this->client()->get($this->base().'/instance/fetchInstances');
     }
 }

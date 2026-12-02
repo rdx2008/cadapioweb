@@ -136,6 +136,18 @@ Emissão direta na SEFAZ do estado da loja, sem provedor pago, usando as bibliot
 
 Limites desta entrega: layout NFC-e 4.00 (`FISCAL_SCHEMA=PL_009_V4`), sem os grupos de IBS e CBS da reforma tributária; sem contingência offline; sem inutilização de numeração; sem emissão consolidada de comanda com vários pedidos; forma de pagamento em cartão sai como "outros", sem separar crédito e débito; indicador de presença sempre presencial, sem endereço do destinatário nas entregas. **Nenhuma emissão em produção deve ser liberada antes de uma homologação real com a SEFAZ do estado e a validação do contador.** A imagem Docker ganhou a extensão `soap` e a configuração `docker/openssl-legacy.cnf`, que permite abrir certificados A1 antigos no OpenSSL 3; esse build ainda não foi executado.
 
+## WhatsApp: conexão da loja (fase 1)
+
+Conexão por QR Code pelo servidor Evolution central (versão 2.3.7 informada pelo administrador). O superadmin cadastra URL e chave em WhatsApp central e pode **testar o servidor** com um botão. O lojista conecta cada loja em Dashboard, WhatsApp da loja.
+
+- **QR com acompanhamento ao vivo**: a página de conexão se atualiza sozinha a cada poucos segundos e renova o QR a cada 40 segundos, sem recarregar. O QR só é exibido se vier do servidor como imagem PNG válida.
+- **Número conferido**: depois da leitura, o sistema consulta a conta que realmente conectou. Se o número for diferente do informado, a conexão fica como **número diferente** e não é aceita. A variação do nono dígito dos celulares brasileiros é tolerada.
+- **Desconectar e reconectar**: encerra a sessão no servidor, com confirmação. Trocar o número só é permitido com a conexão desconectada; uma conexão lida com número errado é encerrada antes do novo pedido.
+- **Quedas de sessão**: o servidor avisa por webhook e o comando `whatsapp:reconcile`, a cada minuto, confere o estado de todas as conexões. A queda gera um aviso no painel do proprietário com atalho para reconectar e fica no histórico da conexão. Se o servidor não responde, o estado guardado não muda.
+- **Estados**: aguardando conexão, aguardando a leitura do QR Code, conectado, desconectado e número diferente do informado.
+
+Ainda não existem envio nem recebimento de mensagens, avisos de pedido, caixa de entrada, modelos nem o modo oficial WABA; são as próximas fases. Os formatos de resposta da Evolution v2 foram implementados de forma tolerante, mas **não foram conferidos contra o servidor real nem contra a documentação oficial** (as páginas de documentação não puderam ser lidas nesta sessão). Valide o fluxo completo com um número de teste antes de liberar às lojas.
+
 ## Recuperação de senha
 
 Login inclui “Esqueci minha senha”. Links de uso único expiram em 60 minutos; senha nova exige ao menos 12 caracteres. Após a troca, sessões em banco são encerradas e o token de lembrar acesso é renovado. E-mail em português usa APP_URL como origem, nunca o Host informado pelo visitante. Resposta de solicitação não revela contas existentes. Drivers log/array não enviam mensagens de recuperação, evitando registrar links de senha nos logs.

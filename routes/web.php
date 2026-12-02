@@ -201,6 +201,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/admin/tenants/{id}/module', [PlatformController::class, 'module']);
         Route::post('/admin/drivers/{id}', [PlatformController::class, 'approve']);
         Route::post('/admin/evolution', [PlatformController::class, 'evolution']);
+        Route::post('/admin/evolution/test', [PlatformController::class, 'evolutionTest'])->middleware('throttle:6,1,admin-evolution-test:')->name('evolution.test');
     });
     Route::middleware('access:owner')->group(function () {
         Route::post('/stores/{id}/fiscal', [FiscalSettingsController::class, 'save'])->whereNumber('id')->middleware('throttle:20,1,fiscal-settings:')->name('fiscal.settings.save');
@@ -324,6 +325,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/orders/{id}/dispatch', [PlatformController::class, 'dispatch']);
         Route::post('/rides/{id}/settle', [PlatformController::class, 'settle']);
         Route::post('/whatsapp/connect', [WhatsappController::class, 'connect']);
+        Route::get('/whatsapp/{id}', [WhatsappController::class, 'show'])->whereNumber('id')->middleware('throttle:20,1,whatsapp-show:')->name('whatsapp.show');
+        Route::get('/whatsapp/{id}/qr', [WhatsappController::class, 'qr'])->whereNumber('id')->middleware('throttle:12,1,whatsapp-qr:')->name('whatsapp.qr');
+        Route::get('/whatsapp/{id}/refresh', [WhatsappController::class, 'refresh'])->whereNumber('id')->middleware('throttle:30,1,whatsapp-refresh:')->name('whatsapp.refresh');
+        Route::post('/whatsapp/{id}/disconnect', [WhatsappController::class, 'disconnect'])->whereNumber('id')->middleware('throttle:6,1,whatsapp-disconnect:')->name('whatsapp.disconnect');
     });
     Route::middleware('access:courier')->group(function () {
         Route::get('/courier', [CourierController::class, 'index']);

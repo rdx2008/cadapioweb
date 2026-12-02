@@ -1,5 +1,11 @@
 ﻿# Histórico do CadapioWeb
 
+## 2026-12-01 — WhatsApp fase 1: conexão confiável
+
+- Página de conexão com QR que se renova e estado ao vivo; conferência do número conectado; desconectar e trocar número com regras.
+- Webhook de estado e QR, conferência periódica das conexões, histórico e aviso de queda no painel.
+- Teste do servidor Evolution no admin.
+
 ## 2026-12-01 — NFC-e direta na SEFAZ
 
 - Dados fiscais por loja, certificado A1 e CSC criptografados, padrão fiscal por loja com sobreposição por produto.
