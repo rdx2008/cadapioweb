@@ -1,0 +1,24 @@
+# Activates the OpenSSL 3 legacy provider so older A1 certificates (RC2/3DES encrypted .pfx) can be opened.
+# The TLS settings mirror the Debian defaults so outgoing connections keep the same security level.
+openssl_conf = openssl_init
+
+[openssl_init]
+providers = provider_sect
+ssl_conf = ssl_sect
+
+[provider_sect]
+default = default_sect
+legacy = legacy_sect
+
+[default_sect]
+activate = 1
+
+[legacy_sect]
+activate = 1
+
+[ssl_sect]
+system_default = system_default_sect
+
+[system_default_sect]
+CipherString = DEFAULT:@SECLEVEL=2
+MinProtocol = TLSv1.2

@@ -41,7 +41,7 @@ Esta versão contém a fundação, o fluxo inicial de venda/produção web, o no
 - Quilometragem de rota e cotação por corrida são informadas pela loja; ainda não há provedor de rotas. Não usamos distância em linha reta para calcular remuneração.
 - Cobertura do checkout usa regiões/bairros selecionados pelo cliente, sem conferir geograficamente o endereço. A loja deve conferir endereço e região antes do aceite. Busca de motoboy usa raio geográfico de 3 km, ampliável a 5 km; check-in usa 150 m.
 - Horários admitem um intervalo por dia, inclusive virada de meia-noite; feriados e múltiplos intervalos ficam pendentes. Produtos iguais no mesmo carrinho compartilham as mesmas escolhas de adicionais; variações, linhas independentes e combos ficam pendentes.
-- Mesas/comandas, estoque/ficha técnica, caixa completo, fiscal, marketplaces, CRM/fidelidade, IA, impressão e cobrança SaaS permanecem no backlog.
+- Mesas/comandas, estoque/ficha técnica, caixa completo, marketplaces, CRM/fidelidade, IA, impressão e cobrança SaaS permanecem no backlog.
 - Ocorrências após coleta, compensações de cancelamento e prova de entrega por código precisam de módulo próprio antes do uso comercial amplo. Nesta versão, entregador confirma conclusão e recebimento manualmente; não há autenticação do cliente na entrega.
 - CI inclui testes e build de imagem; build Docker/Coolify e concorrência em PostgreSQL precisam ser confirmados no ambiente de CI/homologação. Teste sequencial de dois aceites não substitui teste concorrente com múltiplos processos.
 
@@ -96,7 +96,7 @@ Para restaurar: criar ambiente isolado com a mesma versão, restaurar PostgreSQL
 2. Evoluir fluxo de ocorrências, segurança/comprovação de entrega, tabela de tarifas editável e configuração de despacho.
 3. Completar o painel web do entregador, atualização de presença com página ativa, ofertas e acertos validados em duas lojas e três entregadores. Em seguida, construir o aplicativo Flutter sobre a API do entregador (localização em primeiro plano, push e fila offline com chave idempotente).
 4. Homologar Evolution QR e implementar onboarding WABA e outbox de mensagens.
-5. Implementar gateway, fiscal conforme cenário e os módulos operacionais restantes em fases.
+5. Homologar a emissão de NFC-e com a SEFAZ do estado de uma loja piloto e acompanhar a reforma tributária; implementar gateway e os módulos operacionais restantes em fases.
 
 ## Cardápio e entrega por raio
 
@@ -122,6 +122,19 @@ Rotas em `routes/api.php`, prefixo `/api/v1/courier`, respostas sempre em JSON c
 | GET | `/statement` | Extrato próprio por período (`start`, `end`, `timezone`, `store_id`, `settlement`, `page`) com totais |
 
 O envio de push ainda não está ligado a nenhum provedor: o aplicativo deve consultar `/board` para a lista válida de ofertas. Testes em `tests/Feature/CourierApiTest.php`.
+
+## Nota fiscal (NFC-e)
+
+Emissão direta na SEFAZ do estado da loja, sem provedor pago, usando as bibliotecas de código aberto `nfephp-org/sped-nfe` e `sped-da`. O sistema monta, assina e transmite a nota; **a tributação é responsabilidade de cada loja com o seu contador**. Nada fiscal é preenchido por padrão além de valores neutros editáveis.
+
+- **Configuração por loja** (Configurações da loja, seção Nota fiscal): ambiente (homologação ou produção), emissão manual ou automática, razão social, CNPJ, inscrição estadual, regime tributário, endereço com código IBGE, CSC e seu ID, série e numeração, e o padrão fiscal dos produtos (NCM, CFOP, origem, CSOSN/CST de ICMS, CST e alíquotas de PIS e COFINS, unidade). Cada produto pode sobrepor qualquer campo em Dados fiscais.
+- **Certificado digital A1** enviado pelo lojista (.pfx ou .p12). Arquivo e senha ficam criptografados; o CSC também. O CNPJ do certificado precisa ter a mesma raiz do CNPJ da loja e a validade é conferida. Há botão de teste de conexão com a SEFAZ.
+- **Emissão**: manual pelo pedido (CPF ou CNPJ opcional na nota) ou automática para pedidos pagos criados depois da ativação, pelo comando `fiscal:process` do scheduler a cada 30 segundos. Cada pedido tem no máximo uma nota ativa. Estados: aguardando envio, aguardando a SEFAZ, autorizada, rejeitada, denegada e cancelada.
+- **Segurança contra duplicidade**: o número é reservado antes do envio. Se a resposta da SEFAZ se perder, o sistema consulta a chave de acesso antes de qualquer reenvio e só reenvia o mesmo XML assinado quando a nota não consta na SEFAZ. Nota rejeitada mantém o número e pode ser reenviada depois da correção.
+- **Depois da emissão**: XML autorizado para baixar, DANFCE em PDF (80 mm) com QR Code, histórico de eventos e cancelamento com motivo, dentro do prazo aceito pela SEFAZ.
+- **Valores**: desconto e taxa de entrega são rateados entre os itens, em centavos, para a soma fechar com o total do pedido. A taxa de entrega vai como outras despesas acessórias.
+
+Limites desta entrega: layout NFC-e 4.00 (`FISCAL_SCHEMA=PL_009_V4`), sem os grupos de IBS e CBS da reforma tributária; sem contingência offline; sem inutilização de numeração; sem emissão consolidada de comanda com vários pedidos; forma de pagamento em cartão sai como "outros", sem separar crédito e débito; indicador de presença sempre presencial, sem endereço do destinatário nas entregas. **Nenhuma emissão em produção deve ser liberada antes de uma homologação real com a SEFAZ do estado e a validação do contador.** A imagem Docker ganhou a extensão `soap` e a configuração `docker/openssl-legacy.cnf`, que permite abrir certificados A1 antigos no OpenSSL 3; esse build ainda não foi executado.
 
 ## Recuperação de senha
 

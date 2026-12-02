@@ -202,6 +202,12 @@ Auditoria registra somente Merchant UUID e códigos HTTP. Coleta não vincula lo
 
 Validação: 34 testes PHP de conexão, recebimento, ações e diagnóstico aprovados; quatro novos cobrem 403 HTML com reference/CF-Ray, consulta independente de status, ocultação de segredos/cookies, restrição de acesso/UUID/confirmação/limite, timeout, truncamento e ausência de redirecionamento/vínculo/polling. Pint e compilação de templates/rotas concluídos. Sem nova dependência ou migration. Coleta real no Coolify depende de publicação/redeploy e acionamento do botão; não foi feita chamada real ao iFood nesta validação.
 
+## NFC-e direta na SEFAZ — 01/12/2026
+
+Integração fiscal própria, sem provedor, com `sped-nfe` e `sped-da`. Por loja: dados do emitente, regime, CSC, série e numeração, certificado A1 criptografado, ambiente e modo de emissão. Padrão fiscal da loja com sobreposição por produto (NCM, CEST, CFOP, origem, ICMS, PIS, COFINS, unidade). Emissão manual no pedido ou automática para pedidos pagos após a ativação. Fila com número reservado, consulta por chave antes de reenviar, nova tentativa de nota rejeitada, cancelamento, XML, DANFCE e histórico. Painel Notas fiscais com filtros. Acesso somente do proprietário; isolamento por empresa testado.
+
+Pendente: homologação real com a SEFAZ do estado piloto, validação do contador, contingência offline, inutilização de números, grupos IBS/CBS (reforma tributária), NFC-e de comanda com vários pedidos, crédito e débito separados, endereço do destinatário nas entregas e acesso da equipe de loja. Build da imagem Docker com `soap` e OpenSSL legado ainda não executado.
+
 ## PDV em tela inteira, entrega e pagamento por link — 01/11/2026
 
 PDV fora do shell administrativo, com cabeçalho compacto, acesso ao painel/tela cheia, catálogo e categorias à esquerda e venda/quantidades/total à direita. Formulário de cliente, endereço e pagamento em etapa própria. Controles de quantidade no carrinho, limpeza com confirmação, aviso ao sair com itens e recuperação da sacola na edição. Responsivo; usa fotos reais cadastradas e placeholders quando ausentes, sem inventar fotos para produtos da loja.
@@ -593,7 +599,7 @@ Fundação funcional e parte do delivery inicial implementadas. As fases 0 e 1 d
 | Evolution | Servidor central, chave criptografada, provisionamento QR e webhook; testes simulados. Falta homologação real, validar número conectado, reconectar/desconectar e envio confiável |
 | WABA | Apenas solicitação pendente, sem conexão oficial implementada |
 | Infraestrutura | Dockerfile/Compose e CI preparados; homologação Coolify e concorrência real PostgreSQL pendentes |
-| Demais módulos | Mesas/comandas, PDV completo, estoque/ficha técnica, caixa/financeiro completos, fiscal, CRM/fidelidade, marketplaces, impressão e assinatura SaaS pendentes |
+| Demais módulos | Mesas/comandas, PDV completo, estoque/ficha técnica, caixa/financeiro completos, CRM/fidelidade, marketplaces, impressão e assinatura SaaS pendentes |
 
 ## Ordem de desenvolvimento web
 

@@ -1,5 +1,13 @@
 ﻿# Histórico do CadapioWeb
 
+## 2026-12-01 — NFC-e direta na SEFAZ
+
+- Dados fiscais por loja, certificado A1 e CSC criptografados, padrão fiscal por loja com sobreposição por produto.
+- Emissão manual ou automática de NFC-e 4.00, com número reservado, consulta antes de reenviar, nova tentativa, cancelamento, XML e DANFCE.
+- Painel Notas fiscais, painel no pedido, teste de conexão com a SEFAZ e comando agendado `fiscal:process`.
+- Imagem Docker com extensão `soap` e OpenSSL legado para certificados antigos.
+- Itens do pedido passam a guardar o produto de origem.
+
 ## 2026-11-02 — API do entregador para o aplicativo Android
 
 - Laravel Sanctum com token por dispositivo; login restrito a entregadores habilitados; sair e redefinição de senha revogam tokens e dispositivos.

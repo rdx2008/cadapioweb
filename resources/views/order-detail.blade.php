@@ -33,4 +33,5 @@
 @include('partials.production-timeline')
 @include('partials.pos-shortcut')
 @include('partials.order-printing')
+@include('partials.fiscal-order')
 @endsection

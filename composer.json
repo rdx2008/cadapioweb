@@ -11,6 +11,8 @@
         "laravel/framework": "^13.17",
         "laravel/sanctum": "^4.3",
         "laravel/tinker": "^3.0",
+        "nfephp-org/sped-da": "^1.1",
+        "nfephp-org/sped-nfe": "^5.2",
         "phpoffice/phpspreadsheet": "^5.10"
     },
     "require-dev": {

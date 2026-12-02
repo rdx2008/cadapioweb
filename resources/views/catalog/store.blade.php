@@ -110,6 +110,7 @@
     </div>
 
 <div class="actions"><button>Salvar remuneração do motoboy</button><span data-settings-save-status class="muted" role="status"></span></div></form></div></section>
+<section id="fiscal" class="store-settings-section" data-settings-section><div class="card">@include('catalog.fiscal-settings')</div></section>
 </div><aside class="store-settings-aside"><nav class="store-settings-nav card" aria-label="Seções das configurações da loja"><strong>Nesta página</strong><p class="muted">Escolha o que deseja configurar.</p><ul>
 <li><a href="#dados" data-settings-link><span>Dados da loja</span><small data-settings-dirty hidden>Não salvo</small></a></li>
 <li><a href="#endereco" data-settings-link><span>Endereço</span><small data-settings-dirty hidden>Não salvo</small></a></li>
@@ -119,6 +120,7 @@
 <li><a href="#horarios" data-settings-link><span>Horários e feriados</span><small data-settings-dirty hidden>Não salvo</small></a></li>
 <li><a href="#agendamentos" data-settings-link><span>Agendamentos</span><small data-settings-dirty hidden>Não salvo</small></a></li>
 <li><a href="#motoboy" data-settings-link><span>Motoboy freelancer</span><small data-settings-dirty hidden>Não salvo</small></a></li>
+<li><a href="#fiscal" data-settings-link><span>Nota fiscal</span><small data-settings-dirty hidden>Não salvo</small></a></li>
 </ul></nav></aside></div>
 <script src="/store-settings.js?v=1" defer></script>
 @endsection
