@@ -120,7 +120,7 @@ class WhatsappNotifications
         $connection = DB::table('whatsapp_connections')->where('store_id', $order->store_id)->where('mode', 'qr')->where('notifications_enabled', true)->whereNotNull('connected_at')->first();
         $phone = self::normalizePhone($order->phone);
         $template = $this->templates($order->store_id)[$event];
-        if (! $connection || ! $phone || ! $template['enabled'] || trim($template['body']) === '') {
+        if (! $connection || ! $phone || ! $template['enabled'] || trim($template['body']) === '' || WhatsappInbox::isBlocked($order->tenant_id, $phone)) {
             return null;
         }
         $store = DB::table('stores')->where('id', $order->store_id)->first();

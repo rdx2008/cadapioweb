@@ -202,6 +202,12 @@ Auditoria registra somente Merchant UUID e códigos HTTP. Coleta não vincula lo
 
 Validação: 34 testes PHP de conexão, recebimento, ações e diagnóstico aprovados; quatro novos cobrem 403 HTML com reference/CF-Ray, consulta independente de status, ocultação de segredos/cookies, restrição de acesso/UUID/confirmação/limite, timeout, truncamento e ausência de redirecionamento/vínculo/polling. Pint e compilação de templates/rotas concluídos. Sem nova dependência ou migration. Coleta real no Coolify depende de publicação/redeploy e acionamento do botão; não foi feita chamada real ao iFood nesta validação.
 
+## WhatsApp fase 3: atendimento humano — 02/12/2026
+
+Recebimento de mensagens por webhook sem duplicidade, caixa de entrada por loja com escopo de acesso, resposta pelo painel com envio único, transferência, resolução e reabertura com histórico, contexto de pedidos do cliente, atualização ao vivo e descadastro dos avisos por mensagem do cliente. Isolamento por empresa e por loja testado.
+
+Pendente: envio e recebimento de arquivos, respostas rápidas, aviso sonoro, contatos com identificador interno do WhatsApp, busca nas mensagens, métricas de atendimento, IA opcional (fase seguinte) e modo oficial WABA (fase 4).
+
 ## WhatsApp fase 2: avisos de pedido — 02/12/2026
 
 Consentimento no checkout e no PDV, cinco avisos com texto editável por loja, fila durável com chave contra duplicidade, limite por empresa, espera por conexão, nova tentativa com recuo, descarte de aviso velho e proteção contra reenvio de resultado incerto. Recibos de entrega e leitura por webhook, lista de mensagens com filtro e reenvio manual. Isolamento por empresa testado; equipe de loja sem acesso.

@@ -1,5 +1,12 @@
 ﻿# Histórico do CadapioWeb
 
+## 2026-12-02 — WhatsApp fase 3: atendimento humano
+
+- Caixa de entrada com conversas por loja, resposta, assumir, transferir, resolver e reabrir.
+- Recebimento de mensagens por webhook sem duplicidade e recibos de entrega nas respostas.
+- Contexto de pedidos do cliente e atualização ao vivo.
+- Descadastro e reativação dos avisos automáticos pelo próprio cliente.
+
 ## 2026-12-02 — WhatsApp fase 2: avisos de pedido
 
 - Consentimento por pedido no checkout e no PDV; cinco avisos com texto editável por loja.

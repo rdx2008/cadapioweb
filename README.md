@@ -159,6 +159,19 @@ Cada loja conectada pode enviar avisos do pedido pelo próprio número. Configur
 
 Ainda não existem recebimento de mensagens, descadastro por resposta do cliente, caixa de entrada, modelos oficiais nem o modo WABA (fases 3 e 4). Os campos de envio e de confirmação da Evolution 2.3.7 não foram conferidos contra o servidor real: teste com um número seu antes de liberar às lojas.
 
+## WhatsApp: atendimento humano (fase 3)
+
+Caixa de entrada em Atendimento WhatsApp, para o proprietário e para operadores de loja. Operadores veem somente as conversas das lojas a que têm acesso; cozinha, garçom e outras empresas não entram.
+
+- **Recebimento**: o servidor entrega as mensagens por webhook e cada uma é guardada uma única vez. Entram conversas individuais de texto; imagem, áudio, vídeo e documento aparecem como um marcador, sem baixar o arquivo. Grupos e status são ignorados. Mensagens digitadas no celular da loja entram na conversa já existente, mas nunca criam conversa nova, para os avisos automáticos não lotarem a caixa.
+- **Atendimento**: cada conversa é nova, em atendimento ou resolvida. O atendente assume, responde pelo painel, transfere para outro atendente com acesso à loja e marca como resolvida. Se o cliente escreve de novo, a conversa volta para a lista. O histórico mostra quem assumiu, transferiu ou resolveu.
+- **Respostas**: um envio por clique, mesmo com clique duplo ou repetição da requisição. Falhas mostram o motivo e podem ser reenviadas à mão. Sem conexão, o histórico continua legível e o envio fica bloqueado. Limite de 30 respostas por minuto por empresa. Entregue e lida aparecem pelos recibos do servidor.
+- **Contexto**: ao lado da conversa, os últimos pedidos do cliente na loja, encontrados pelo telefone mesmo com máscara ou com a variação do nono dígito.
+- **Atualização ao vivo**: a lista e a conversa se atualizam sozinhas com a página aberta, e o título da aba mostra o total de não lidas.
+- **Parar os avisos**: o cliente que escreve PARAR (ou PARE, STOP, SAIR, DESCADASTRAR) deixa de receber avisos automáticos, recebe a confirmação e o fato fica registrado na conversa. VOLTAR reativa. Só a mensagem inteira conta, para frases comuns não descadastrarem sem querer. Respostas manuais continuam possíveis.
+
+Limites: não há envio de imagens ou arquivos, respostas rápidas, notificação sonora, atribuição automática, nem pesquisa dentro das mensagens. Contatos que aparecem com identificador interno do WhatsApp em vez de telefone ainda não são tratados. Os formatos do webhook de mensagens da Evolution 2.3.7 foram implementados de forma tolerante e precisam de teste com um número real.
+
 ## Recuperação de senha
 
 Login inclui “Esqueci minha senha”. Links de uso único expiram em 60 minutos; senha nova exige ao menos 12 caracteres. Após a troca, sessões em banco são encerradas e o token de lembrar acesso é renovado. E-mail em português usa APP_URL como origem, nunca o Host informado pelo visitante. Resposta de solicitação não revela contas existentes. Drivers log/array não enviam mensagens de recuperação, evitando registrar links de senha nos logs.

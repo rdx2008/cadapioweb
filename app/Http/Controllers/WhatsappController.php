@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\EvolutionService;
 use App\Services\WhatsappConnections;
+use App\Services\WhatsappInbox;
 use App\Services\WhatsappNotifications;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -126,6 +127,19 @@ class WhatsappController extends Controller
     }
 
     /**
+     * Inbound messages arrive as one record or a list. Only text chats of the connected number are stored.
+     */
+    private function inbound(object $connection, mixed $data): void
+    {
+        $records = is_array($data) ? (array_is_list($data) ? $data : [$data]) : [];
+        foreach ($records as $record) {
+            if (is_array($record)) {
+                app(WhatsappInbox::class)->ingest($connection, $record);
+            }
+        }
+    }
+
+    /**
      * Delivery receipts arrive as one record or a list, with the message id under different names by version.
      */
     private function receipts(int $connectionId, mixed $data): void
@@ -136,6 +150,7 @@ class WhatsappController extends Controller
             $status = data_get($record, 'status');
             if (is_string($externalId) && $externalId !== '' && is_string($status)) {
                 app(WhatsappNotifications::class)->receipt($connectionId, $externalId, $status);
+                app(WhatsappInbox::class)->receipt($connectionId, $externalId, $status);
             }
         }
     }
@@ -151,6 +166,8 @@ class WhatsappController extends Controller
             $this->connections->applyState($id, $state, 'webhook');
         } elseif ($event === 'messages.update') {
             $this->receipts($id, $r->input('data'));
+        } elseif ($event === 'messages.upsert') {
+            $this->inbound($c, $r->input('data'));
         } elseif ($event === 'qrcode.updated') {
             DB::table('whatsapp_connections')->where('id', $id)->update(['last_event_at' => now()] + (in_array($c->status, ['pending', 'disconnected'], true) ? ['status' => 'connecting'] : []));
         }

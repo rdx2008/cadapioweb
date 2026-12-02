@@ -52,6 +52,7 @@ use App\Http\Controllers\StoreFinanceController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TenantAdminController;
 use App\Http\Controllers\WhatsappController;
+use App\Http\Controllers\WhatsappInboxController;
 use App\Http\Controllers\WhatsappNotificationController;
 use Illuminate\Support\Facades\Route;
 
@@ -171,6 +172,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/kitchen/orders/{id}/stations/{itemId}/print', [KitchenController::class, 'stationPrint'])->whereNumber(['id', 'itemId'])->name('kitchen.station-print');
     Route::post('/orders/{id}/print-jobs', [OrderPrintController::class, 'prepare'])->whereNumber('id')->name('order-prints.prepare');
     Route::get('/order-prints/{reference}', [OrderPrintController::class, 'show'])->whereUuid('reference')->name('order-prints.show');
+    Route::get('/whatsapp-inbox', [WhatsappInboxController::class, 'index'])->middleware('throttle:30,1,whatsapp-inbox:')->name('whatsapp.inbox.index');
+    Route::get('/whatsapp-inbox/live', [WhatsappInboxController::class, 'live'])->middleware('throttle:60,1,whatsapp-inbox-live:')->name('whatsapp.inbox.live');
+    Route::get('/whatsapp-inbox/{id}', [WhatsappInboxController::class, 'show'])->whereNumber('id')->middleware('throttle:60,1,whatsapp-conversation:')->name('whatsapp.inbox.show');
+    Route::get('/whatsapp-inbox/{id}/messages', [WhatsappInboxController::class, 'messages'])->whereNumber('id')->middleware('throttle:60,1,whatsapp-conversation-live:')->name('whatsapp.inbox.messages');
+    Route::post('/whatsapp-inbox/{id}/reply', [WhatsappInboxController::class, 'reply'])->whereNumber('id')->middleware('throttle:30,1,whatsapp-reply:')->name('whatsapp.inbox.reply');
+    Route::post('/whatsapp-inbox/{id}/messages/{messageId}/retry', [WhatsappInboxController::class, 'retry'])->whereNumber(['id', 'messageId'])->middleware('throttle:20,1,whatsapp-reply-retry:')->name('whatsapp.inbox.retry');
+    Route::post('/whatsapp-inbox/{id}/assign', [WhatsappInboxController::class, 'assign'])->whereNumber('id')->middleware('throttle:30,1,whatsapp-assign:')->name('whatsapp.inbox.assign');
+    Route::post('/whatsapp-inbox/{id}/resolve', [WhatsappInboxController::class, 'resolve'])->whereNumber('id')->middleware('throttle:30,1,whatsapp-resolve:')->name('whatsapp.inbox.resolve');
+    Route::post('/whatsapp-inbox/{id}/reopen', [WhatsappInboxController::class, 'reopen'])->whereNumber('id')->middleware('throttle:30,1,whatsapp-reopen:')->name('whatsapp.inbox.reopen');
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/delivery-statement', [DeliveryStatementController::class, 'index'])->name('delivery-statement.index');
     Route::get('/delivery-statement/export', [DeliveryStatementController::class, 'export'])->middleware('throttle:delivery-statement-export')->name('delivery-statement.export');

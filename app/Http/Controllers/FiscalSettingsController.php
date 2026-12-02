@@ -151,6 +151,9 @@ class FiscalSettingsController extends Controller
         if ($request->has('state_registration')) {
             $merge['state_registration'] = strtoupper(preg_replace('/[\s.\-\/]/', '', (string) $request->input('state_registration'))) ?: null;
         }
+        if ($request->has('fiscal_environment')) {
+            $merge['environment'] = $request->input('fiscal_environment');
+        }
         $merge['next_number_touched'] = $request->has('next_number') && (string) $request->input('next_number') !== (string) $request->input('next_number_original') ? 1 : 0;
 
         return $merge;

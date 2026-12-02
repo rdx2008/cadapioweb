@@ -73,6 +73,9 @@ class FiscalScreensTest extends TestCase
         $this->assertSame(0, DB::table('store_fiscal_settings')->count());
         $this->post('/stores/'.$store.'/fiscal', $this->form(['environment' => 'producao', 'confirm_production' => 1]))->assertSessionHasNoErrors();
         $this->assertSame('producao', DB::table('store_fiscal_settings')->value('environment'));
+        $this->post('/stores/'.$store.'/fiscal', $this->form(['environment' => 'homologacao', 'fiscal_environment' => 'homologacao', 'next_number' => 1]))->assertSessionHasNoErrors();
+        $this->assertSame('homologacao', DB::table('store_fiscal_settings')->value('environment'));
+        $this->get('/stores/'.$store.'/edit')->assertSee('name="fiscal_environment"', false)->assertSee('Teste (sem valor fiscal)');
     }
 
     public function test_numbering_cannot_reuse_numbers_and_follows_the_environment_and_series(): void

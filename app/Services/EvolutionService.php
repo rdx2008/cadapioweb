@@ -69,7 +69,7 @@ class EvolutionService
      */
     private function webhook(object $connection): array
     {
-        return ['url' => url('/webhooks/evolution/'.$connection->id), 'byEvents' => false, 'base64' => false, 'headers' => ['x-webhook-token' => Crypt::decryptString($connection->secret)], 'enabled' => true, 'events' => ['CONNECTION_UPDATE', 'QRCODE_UPDATED', 'MESSAGES_UPDATE']];
+        return ['url' => url('/webhooks/evolution/'.$connection->id), 'byEvents' => false, 'base64' => false, 'headers' => ['x-webhook-token' => Crypt::decryptString($connection->secret)], 'enabled' => true, 'events' => ['CONNECTION_UPDATE', 'QRCODE_UPDATED', 'MESSAGES_UPDATE', 'MESSAGES_UPSERT']];
     }
 
     /**
