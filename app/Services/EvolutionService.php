@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Crypt;
@@ -50,13 +51,48 @@ class EvolutionService
         $client = $this->client();
         $state = $client->get($url.'/instance/connectionState/'.$connection->instance);
         if ($state->status() === 404) {
-            $client->post($url.'/instance/create', ['instanceName' => $connection->instance, 'integration' => 'WHATSAPP-BAILEYS', 'qrcode' => true, 'number' => $connection->phone, 'webhook' => ['url' => url('/webhooks/evolution/'.$connection->id), 'byEvents' => false, 'base64' => false, 'headers' => ['x-webhook-token' => Crypt::decryptString($connection->secret)], 'enabled' => true, 'events' => ['CONNECTION_UPDATE', 'QRCODE_UPDATED']]])->throw();
+            $client->post($url.'/instance/create', ['instanceName' => $connection->instance, 'integration' => 'WHATSAPP-BAILEYS', 'qrcode' => true, 'number' => $connection->phone, 'webhook' => $this->webhook($connection)])->throw();
         } elseif (! $state->successful()) {
             $state->throw();
+        } else {
+            $this->setWebhook($connection);
         }
         $result = $client->get($url.'/instance/connect/'.$connection->instance)->throw()->json();
 
         return is_array($result) ? $result : [];
+    }
+
+    /**
+     * Webhook definition sent to the server. The token header is how the platform recognizes the call as genuine.
+     *
+     * @return array<string, mixed>
+     */
+    private function webhook(object $connection): array
+    {
+        return ['url' => url('/webhooks/evolution/'.$connection->id), 'byEvents' => false, 'base64' => false, 'headers' => ['x-webhook-token' => Crypt::decryptString($connection->secret)], 'enabled' => true, 'events' => ['CONNECTION_UPDATE', 'QRCODE_UPDATED', 'MESSAGES_UPDATE']];
+    }
+
+    /**
+     * Makes sure an instance created earlier also reports message receipts. Failures here never block the caller.
+     */
+    public function setWebhook(object $connection): bool
+    {
+        try {
+            return $this->client()->post($this->base().'/webhook/set/'.$connection->instance, ['webhook' => $this->webhook($connection)])->successful();
+        } catch (ConnectionException) {
+            return false;
+        }
+    }
+
+    /**
+     * Sends a text message and returns the id the server gave it, which later receipts refer to.
+     */
+    public function sendText(string $instance, string $phone, string $text): ?string
+    {
+        $json = $this->client()->post($this->base().'/message/sendText/'.$instance, ['number' => $phone, 'text' => $text])->throw()->json();
+        $id = data_get($json, 'key.id') ?? data_get($json, 'data.key.id') ?? data_get($json, 'messageId');
+
+        return is_string($id) && $id !== '' ? $id : null;
     }
 
     /**

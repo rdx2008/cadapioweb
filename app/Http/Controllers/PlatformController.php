@@ -13,6 +13,7 @@ use App\Services\OnlinePayment;
 use App\Services\OrderInventory;
 use App\Services\OrderProduction;
 use App\Services\OrderScheduling;
+use App\Services\WhatsappNotifications;
 use App\Support\Audit;
 use App\Support\MoneyInput;
 use Illuminate\Http\Client\ConnectionException;
@@ -186,6 +187,15 @@ class PlatformController extends Controller
             }
             $production = app(OrderProduction::class)->transition($o, $r->status);
             DB::table('orders')->where('id', $id)->update($production + ['status' => $r->status, 'cancellation_reason' => $r->status === 'cancelled' ? $r->cancellation_reason : null, 'updated_at' => now()]);
+            $notice = match (true) {
+                $r->status === 'accepted' => 'accepted',
+                $r->status === 'cancelled' => 'cancelled',
+                $r->status === 'ready' && $o->mode === 'pickup' => 'ready_pickup',
+                default => null,
+            };
+            if ($notice) {
+                app(WhatsappNotifications::class)->notify($id, $notice);
+            }
             if ($r->status === 'cancelled') {
                 DB::table('kitchen_print_jobs')->where('order_id', $id)->where('status', 'pending')
                     ->update(['status' => 'cancelled', 'updated_at' => now()]);

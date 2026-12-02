@@ -60,6 +60,9 @@ class RideProgress
                         DB::table('tenants')->where('id', $ride->tenant_id)->where('courier_module', 'closing')->update(['courier_module' => 'disabled']);
                     }
                 }
+                if ($status === 'collected') {
+                    app(WhatsappNotifications::class)->notify($ride->order_id, 'out_for_delivery', (string) $ride->dispatch_round);
+                }
                 Audit::record('ride.progress', ['id' => $rideId, 'status' => $status], $ride->tenant_id);
             });
         } catch (\Throwable $e) {

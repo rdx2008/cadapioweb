@@ -56,6 +56,7 @@ class WhatsappConnectionTest extends TestCase
             '*/instance/fetchInstances*' => Http::response([['name' => 'x', 'ownerJid' => $ownerJid, 'profileName' => $name]]),
             '*/instance/connect/*' => Http::response(['base64' => self::QR, 'code' => 'abc', 'count' => 1]),
             '*/instance/create' => Http::response(['instance' => []]),
+            '*/webhook/set/*' => Http::response(['webhook' => []]),
             '*/instance/logout/*' => Http::response(['status' => 'SUCCESS']),
         ]);
     }

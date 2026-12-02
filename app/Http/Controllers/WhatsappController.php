@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\EvolutionService;
 use App\Services\WhatsappConnections;
+use App\Services\WhatsappNotifications;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
@@ -124,6 +125,21 @@ class WhatsappController extends Controller
         return redirect('/dashboard#whatsapp')->with('success', 'WhatsApp desconectado. Para voltar a usar este número, conecte novamente e leia o QR Code.');
     }
 
+    /**
+     * Delivery receipts arrive as one record or a list, with the message id under different names by version.
+     */
+    private function receipts(int $connectionId, mixed $data): void
+    {
+        $records = is_array($data) ? (array_is_list($data) ? $data : [$data]) : [];
+        foreach ($records as $record) {
+            $externalId = data_get($record, 'keyId') ?? data_get($record, 'key.id') ?? data_get($record, 'messageId');
+            $status = data_get($record, 'status');
+            if (is_string($externalId) && $externalId !== '' && is_string($status)) {
+                app(WhatsappNotifications::class)->receipt($connectionId, $externalId, $status);
+            }
+        }
+    }
+
     public function webhook(Request $r, int $id)
     {
         $c = DB::table('whatsapp_connections')->find($id);
@@ -133,6 +149,8 @@ class WhatsappController extends Controller
         $state = $r->input('data.state');
         if (in_array($state, ['open', 'close', 'connecting'], true) && ($event === '' || $event === 'connection.update')) {
             $this->connections->applyState($id, $state, 'webhook');
+        } elseif ($event === 'messages.update') {
+            $this->receipts($id, $r->input('data'));
         } elseif ($event === 'qrcode.updated') {
             DB::table('whatsapp_connections')->where('id', $id)->update(['last_event_at' => now()] + (in_array($c->status, ['pending', 'disconnected'], true) ? ['status' => 'connecting'] : []));
         }

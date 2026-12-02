@@ -31,6 +31,7 @@ Schedule::command('dispatch:tick')->everyTenSeconds()->withoutOverlapping();
 Schedule::command('payments:sync')->everyThirtySeconds()->withoutOverlapping(5)->runInBackground();
 Schedule::command('finance:recurrences')->hourly()->withoutOverlapping(10)->runInBackground();
 Schedule::command('ifood:sync')->everyThirtySeconds()->withoutOverlapping(10)->runInBackground();
+Schedule::command('whatsapp:send')->everyTenSeconds()->withoutOverlapping(5)->runInBackground();
 Schedule::command('whatsapp:reconcile')->everyMinute()->withoutOverlapping(5)->runInBackground();
 Schedule::command('fiscal:process')->everyThirtySeconds()->withoutOverlapping(5)->runInBackground();
 Schedule::command('ifood:send-commands')->everyTenSeconds()->withoutOverlapping(5)->runInBackground();

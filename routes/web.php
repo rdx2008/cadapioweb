@@ -52,6 +52,7 @@ use App\Http\Controllers\StoreFinanceController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TenantAdminController;
 use App\Http\Controllers\WhatsappController;
+use App\Http\Controllers\WhatsappNotificationController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => view('welcome'));
@@ -325,6 +326,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/orders/{id}/dispatch', [PlatformController::class, 'dispatch']);
         Route::post('/rides/{id}/settle', [PlatformController::class, 'settle']);
         Route::post('/whatsapp/connect', [WhatsappController::class, 'connect']);
+        Route::get('/whatsapp/messages', [WhatsappNotificationController::class, 'messages'])->middleware('throttle:30,1,whatsapp-messages:')->name('whatsapp.messages');
+        Route::post('/whatsapp/messages/{id}/retry', [WhatsappNotificationController::class, 'retry'])->whereNumber('id')->middleware('throttle:20,1,whatsapp-message-retry:')->name('whatsapp.messages.retry');
+        Route::get('/whatsapp/{id}/notifications', [WhatsappNotificationController::class, 'edit'])->whereNumber('id')->name('whatsapp.notifications.edit');
+        Route::post('/whatsapp/{id}/notifications', [WhatsappNotificationController::class, 'save'])->whereNumber('id')->middleware('throttle:20,1,whatsapp-notifications:')->name('whatsapp.notifications.save');
         Route::get('/whatsapp/{id}', [WhatsappController::class, 'show'])->whereNumber('id')->middleware('throttle:20,1,whatsapp-show:')->name('whatsapp.show');
         Route::get('/whatsapp/{id}/qr', [WhatsappController::class, 'qr'])->whereNumber('id')->middleware('throttle:12,1,whatsapp-qr:')->name('whatsapp.qr');
         Route::get('/whatsapp/{id}/refresh', [WhatsappController::class, 'refresh'])->whereNumber('id')->middleware('throttle:30,1,whatsapp-refresh:')->name('whatsapp.refresh');

@@ -12,6 +12,7 @@ use App\Services\FareCalculator;
 use App\Services\MenuCatalog;
 use App\Services\OnlinePayment;
 use App\Services\TenantState;
+use App\Services\WhatsappNotifications;
 use App\Support\Audit;
 use App\Support\MoneyInput;
 use Illuminate\Database\Query\Builder;
@@ -127,7 +128,7 @@ class PosController extends Controller
         $store = $this->store($request, $id);
         MoneyInput::normalize($request, ['change_for' => 'change_for_cents']);
         $data = $request->validate([
-            'customer_name' => 'nullable|string|max:120', 'phone' => 'nullable|string|min:8|max:25',
+            'customer_name' => 'nullable|string|max:120', 'phone' => 'nullable|string|min:8|max:25', 'whatsapp_opt_in' => 'nullable|boolean',
             'payment_method' => 'required|in:cash,card,pix,online_infinitepay,online_pagbank', 'received' => 'required|in:yes,no',
             'mode' => 'sometimes|required|in:pickup,delivery,dine_in', 'pos_channel' => 'sometimes|required|in:counter,phone,whatsapp',
             'dining_tab_id' => 'nullable|integer|min:1',
@@ -242,6 +243,7 @@ class PosController extends Controller
                 'dining_person' => $tab ? ($draft['data']['dining_person'] ?? null) : null,
                 'customer_name' => $draft['data']['customer_name'], 'phone' => $draft['data']['phone'], 'mode' => $draft['data']['mode'],
                 'pos_channel' => $draft['data']['pos_channel'], 'preferred_driver_id' => $draft['data']['preferred_driver_id'] ?? null,
+                'whatsapp_opt_in' => ! empty($draft['data']['whatsapp_opt_in']), 'whatsapp_opt_in_at' => ! empty($draft['data']['whatsapp_opt_in']) ? now() : null,
                 'address' => $quote['delivery_address'], 'delivery_zone_name' => $quote['delivery_zone_name'],
                 'status' => 'accepted', 'accepted_at' => now(), 'payment_status' => $draft['data']['received'] === 'yes' ? 'paid' : 'pending',
                 'payment_method' => $quote['payment_method'], 'change_for_cents' => $quote['change_for_cents'],
@@ -260,6 +262,7 @@ class PosController extends Controller
 
             return $orderId;
         }, 3);
+        app(WhatsappNotifications::class)->notify($orderId, 'accepted');
 
         if ($this->waiter($request)) {
             return redirect()->route('dining.show', DB::table('orders')->where('id', $orderId)->value('dining_tab_id'))->with('success', 'Pedido enviado à cozinha e acrescentado à comanda.');

@@ -12,6 +12,7 @@ use App\Services\PostcodeLookup;
 use App\Services\Referrals;
 use App\Services\StoreAvailability;
 use App\Services\TenantState;
+use App\Services\WhatsappNotifications;
 use App\Support\MoneyInput;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -76,6 +77,7 @@ class MenuController extends Controller
             'delivery_zone_id' => 'nullable|integer',
             'delivery_token' => 'nullable|string|max:5000',
             'address_complement' => 'nullable|string|max:120',
+            'whatsapp_opt_in' => 'nullable|boolean',
             'address_fields' => 'sometimes|array:street,number,neighborhood,city,state,postcode',
             'items' => 'nullable|required_without:cart_lines|array|min:1|max:500', 'items.*' => 'required|integer|min:0|max:50',
             'cart_lines' => 'nullable|required_without:items|array|min:1|max:50',
@@ -195,6 +197,7 @@ class MenuController extends Controller
                     'fee_cents' => $quote['fee_cents'], 'total_cents' => $quote['total_cents'], 'created_at' => now(), 'updated_at' => now(),
                     'coupon_id' => $quote['coupon_id'], 'coupon_code' => $quote['coupon_code'],
                     'coupon_customer_hash' => $quote['coupon_customer_hash'], 'discount_cents' => $quote['discount_cents'],
+                    'whatsapp_opt_in' => ! empty($draft['data']['whatsapp_opt_in']), 'whatsapp_opt_in_at' => ! empty($draft['data']['whatsapp_opt_in']) ? now() : null,
                 ]);
                 foreach ($quote['items'] as $item) {
                     $item['options'] = json_encode($item['options'], JSON_THROW_ON_ERROR);
@@ -211,6 +214,7 @@ class MenuController extends Controller
         }
 
         $order = DB::table('orders')->where('public_id', $public)->firstOrFail();
+        app(WhatsappNotifications::class)->notify($order->id, 'received');
         if (app(OnlinePayment::class)->isOnline($order)) {
             $url = app(OnlinePayment::class)->start($order);
             if ($url) {

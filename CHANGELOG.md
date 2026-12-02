@@ -1,5 +1,11 @@
 ﻿# Histórico do CadapioWeb
 
+## 2026-12-02 — WhatsApp fase 2: avisos de pedido
+
+- Consentimento por pedido no checkout e no PDV; cinco avisos com texto editável por loja.
+- Fila de envio sem duplicidade, com limite por empresa, nova tentativa, descarte de aviso velho e recibos de entrega e leitura.
+- Lista de mensagens com filtros e reenvio manual; comando agendado `whatsapp:send`.
+
 ## 2026-12-01 — WhatsApp fase 1: conexão confiável
 
 - Página de conexão com QR que se renova e estado ao vivo; conferência do número conectado; desconectar e trocar número com regras.

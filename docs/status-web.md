@@ -202,6 +202,12 @@ Auditoria registra somente Merchant UUID e códigos HTTP. Coleta não vincula lo
 
 Validação: 34 testes PHP de conexão, recebimento, ações e diagnóstico aprovados; quatro novos cobrem 403 HTML com reference/CF-Ray, consulta independente de status, ocultação de segredos/cookies, restrição de acesso/UUID/confirmação/limite, timeout, truncamento e ausência de redirecionamento/vínculo/polling. Pint e compilação de templates/rotas concluídos. Sem nova dependência ou migration. Coleta real no Coolify depende de publicação/redeploy e acionamento do botão; não foi feita chamada real ao iFood nesta validação.
 
+## WhatsApp fase 2: avisos de pedido — 02/12/2026
+
+Consentimento no checkout e no PDV, cinco avisos com texto editável por loja, fila durável com chave contra duplicidade, limite por empresa, espera por conexão, nova tentativa com recuo, descarte de aviso velho e proteção contra reenvio de resultado incerto. Recibos de entrega e leitura por webhook, lista de mensagens com filtro e reenvio manual. Isolamento por empresa testado; equipe de loja sem acesso.
+
+Pendente: descadastro quando o cliente pede para parar (depende de receber mensagens, fase 3), validação jurídica do texto de consentimento, conferência dos formatos da Evolution 2.3.7 em servidor real, avisos por pedido de salão e notificação ao lojista quando muitos envios falham.
+
 ## WhatsApp fase 1: conexão confiável — 01/12/2026
 
 QR renovado automaticamente com acompanhamento ao vivo da conexão, conferência do número efetivamente conectado, desconexão e troca de número controladas, histórico de eventos, webhook com estado e QR, conferência periódica de todas as conexões (`whatsapp:reconcile`), aviso de queda no painel do proprietário e teste do servidor no admin. Isolamento por empresa testado; equipe de loja sem acesso.

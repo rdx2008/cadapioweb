@@ -148,6 +148,17 @@ Conexão por QR Code pelo servidor Evolution central (versão 2.3.7 informada pe
 
 Ainda não existem envio nem recebimento de mensagens, avisos de pedido, caixa de entrada, modelos nem o modo oficial WABA; são as próximas fases. Os formatos de resposta da Evolution v2 foram implementados de forma tolerante, mas **não foram conferidos contra o servidor real nem contra a documentação oficial** (as páginas de documentação não puderam ser lidas nesta sessão). Valide o fluxo completo com um número de teste antes de liberar às lojas.
 
+## WhatsApp: avisos de pedido (fase 2)
+
+Cada loja conectada pode enviar avisos do pedido pelo próprio número. Configuração em Dashboard, WhatsApp da loja, Avisos de pedido, e lista de envios em Mensagens enviadas.
+
+- **Consentimento**: o checkout do cardápio mostra a opção de receber avisos pelo WhatsApp somente quando a loja está conectada com os avisos ligados. A opção vem marcada e o texto explica que o telefone é usado só para isso. No PDV a opção vem desmarcada e o operador marca quando o cliente aceita. A escolha e o horário ficam no pedido; sem consentimento nada é enviado. **Peça validação jurídica do texto e da opção pré-marcada antes de divulgar.**
+- **Avisos**: pedido recebido, aceito, pronto para retirada (somente retirada), saiu para entrega (quando o motoboy confirma a coleta) e cancelado. Pedidos de salão não recebem avisos. Cada aviso pode ser ligado ou desligado e ter o texto editado com as variáveis cliente, loja, pedido, total e link. O motivo do cancelamento interno nunca vai na mensagem.
+- **Fila segura**: um aviso por pedido e evento, nunca repetido. Envio pelo comando `whatsapp:send` a cada 10 segundos, com limite de 20 por minuto por empresa para uma loja não atrasar as outras. Falha temporária tenta de novo com espera crescente, até 5 vezes. Recusa do WhatsApp, como número sem WhatsApp, encerra na hora. Com a loja desconectada o aviso espera até 2 horas e depois é descartado. Envio sem confirmação após 5 minutos fica como falha de resultado incerto e só é reenviado manualmente, para não duplicar.
+- **Acompanhamento**: o servidor informa entregue e lida por webhook; o estado só avança. Mensagens com falha têm botão Reenviar.
+
+Ainda não existem recebimento de mensagens, descadastro por resposta do cliente, caixa de entrada, modelos oficiais nem o modo WABA (fases 3 e 4). Os campos de envio e de confirmação da Evolution 2.3.7 não foram conferidos contra o servidor real: teste com um número seu antes de liberar às lojas.
+
 ## Recuperação de senha
 
 Login inclui “Esqueci minha senha”. Links de uso único expiram em 60 minutos; senha nova exige ao menos 12 caracteres. Após a troca, sessões em banco são encerradas e o token de lembrar acesso é renovado. E-mail em português usa APP_URL como origem, nunca o Host informado pelo visitante. Resposta de solicitação não revela contas existentes. Drivers log/array não enviam mensagens de recuperação, evitando registrar links de senha nos logs.
