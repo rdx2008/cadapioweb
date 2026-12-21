@@ -8,6 +8,11 @@ class TenantState
 {
     public function active(?int $id): bool
     {
+        return $this->administrativelyActive($id) && app(SaasSubscriptions::class)->allowsAccess($id);
+    }
+
+    public function administrativelyActive(?int $id): bool
+    {
         return $id !== null && DB::table('tenants')->where('id', $id)->where('status', 'active')->whereNull('deleted_at')->exists();
     }
 

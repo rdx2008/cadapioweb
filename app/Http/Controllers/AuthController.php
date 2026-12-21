@@ -17,7 +17,7 @@ class AuthController extends Controller
         if (! Auth::attempt($data + ['access_enabled' => true])) {
             return back()->withErrors(['email' => 'E-mail ou senha inválidos.'])->onlyInput('email');
         }
-        if (in_array(Auth::user()->role, ['owner', 'staff'], true) && ! app(TenantState::class)->active(Auth::user()->tenant_id)) {
+        if (in_array(Auth::user()->role, ['owner', 'staff'], true) && (! app(TenantState::class)->administrativelyActive(Auth::user()->tenant_id) || (Auth::user()->role === 'staff' && ! app(TenantState::class)->active(Auth::user()->tenant_id)))) {
             Auth::logout();
             $r->session()->invalidate();
             $r->session()->regenerateToken();
@@ -25,6 +25,10 @@ class AuthController extends Controller
             return back()->withErrors(['email' => 'O acesso desta empresa está indisponível. Entre em contato com a administração.'])->onlyInput('email');
         }
         $r->session()->regenerate();
+
+        if (Auth::user()->role === 'owner' && ! app(TenantState::class)->active(Auth::user()->tenant_id)) {
+            return redirect('/minha-assinatura');
+        }
 
         return redirect(app(LoginDestination::class)->afterLogin($r));
     }

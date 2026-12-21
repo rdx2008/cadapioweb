@@ -12,7 +12,7 @@
         $nav = match(auth()->user()->role) {
             'admin' => [
                 ['/admin','home','Visão geral'],
-                ['Gestão','chart', [['/admin#empresas','users','Empresas'],['/admin/bi','chart','BI e crescimento']]],
+                ['Gestão','chart', [['/admin#empresas','users','Empresas'],['/admin/bi','chart','BI e crescimento'],['/admin/planos','orders','Planos e assinaturas']]],
                 ['Operação','truck', [['/admin#entregadores','truck','Entregadores']]],
                 ['Integrações','chat', [['/admin#evolution','chat','WhatsApp central'],['/admin/ifood','store','Integração iFood']]],
             ],
@@ -25,7 +25,7 @@
                 ['/dashboard','home','Visão geral'],
                 ['Operação','orders', [['/dashboard#pedidos','orders','Pedidos'],['/kitchen','menu','Cozinha'],['/pos','store','PDV'],['/dining','store','Mesas e comandas'],['/expedition','truck','Entregas']]],
                 ['Gestão','chart', [['/finance','chart','Financeiro'],['/cash','orders','Caixa'],['/bi','chart','BI e crescimento'],['/customers','users','Clientes'],['/inventory','menu','Estoque e insumos'],['/inventory/purchases','orders','Compras'],['/inventory/costs','chart','Custos e margens']]],
-                ['Minha empresa','store', [['/catalog','menu','Cardápio'],['/configuracao-inicial','check','Configuração inicial'],['/dashboard#lojas','store','Lojas'],['/team','users','Equipe e acessos']]],
+                ['Minha empresa','store', [['/catalog','menu','Cardápio'],['/configuracao-inicial','check','Configuração inicial'],['/dashboard#lojas','store','Lojas'],['/team','users','Equipe e acessos'],['/minha-assinatura','orders','Minha assinatura']]],
                 ['Integrações','chat', [['/whatsapp-inbox','chat','Atendimento WhatsApp'],['/dashboard#whatsapp','chat','Conexão do WhatsApp'],['/integrations/ifood','store','Integração iFood']]],
             ],
         };
@@ -47,6 +47,6 @@
 </aside>
 <main>
     <header class="topbar"><div class="breadcrumb"><span>{{ auth()->user()?->role==='admin'?'Plataforma':'Painel' }}</span><span>/</span><strong data-page-label>@yield('page-label','Visão geral')</strong></div><div class="topbar-actions">@if(isset($selectedStore)&&$selectedStore) @php($headerOpen=app(App\Services\StoreAvailability::class)->isOpen($selectedStore))<span class="store-status {{ $headerOpen?'':'is-closed' }}"><i></i>{{ $headerOpen?'Loja aberta':'Loja fechada' }}</span><a class="button outline" href="/cardapio/{{ $selectedStore->slug }}" target="_blank" rel="noopener">@include('partials.icon',['name'=>'external']) Ver cardápio</a>@else<span class="pill">{{ now()->timezone('America/Sao_Paulo')->format('d/m/Y') }}</span>@endif @auth<form action="/logout" method="post" class="logout-form">@csrf<button type="submit" class="logout-button" aria-label="Sair da conta">Sair<span class="logout-detail"> da conta</span> →</button></form>@endauth</div></header>
-    <div class="content">@if(session('success'))<div class="notice" role="status">{{ session('success') }}</div>@endif @if($errors->any())<div class="notice error" role="alert">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>@endif @if(auth()->user()?->role==='owner')<details class="card" data-delivery-alerts data-url="{{ route('delivery-alerts.live') }}"><summary>Ocorr&#234;ncias de entrega <span class="badge" data-delivery-alert-count aria-live="polite">Consultando</span></summary><div class="actions"><button type="button" class="secondary" data-delivery-alert-sound>Ativar som</button></div><p data-delivery-alert-message role="status" aria-live="polite">Atualiza enquanto o painel estiver aberto.</p><ul data-delivery-alert-list></ul><a href="{{ route('deliveries.index',['incidents'=>'open']) }}">Ver ocorr&#234;ncias abertas</a></details><script src="/delivery-alerts.js?v=1" defer></script>@endif @yield('content')</div>
+    <div class="content">@if(session('success'))<div class="notice" role="status">{{ session('success') }}</div>@endif @if($errors->any())<div class="notice error" role="alert">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>@endif @if(auth()->user()?->role==='owner' && !request()->routeIs('saas.mine'))<details class="card" data-delivery-alerts data-url="{{ route('delivery-alerts.live') }}"><summary>Ocorr&#234;ncias de entrega <span class="badge" data-delivery-alert-count aria-live="polite">Consultando</span></summary><div class="actions"><button type="button" class="secondary" data-delivery-alert-sound>Ativar som</button></div><p data-delivery-alert-message role="status" aria-live="polite">Atualiza enquanto o painel estiver aberto.</p><ul data-delivery-alert-list></ul><a href="{{ route('deliveries.index',['incidents'=>'open']) }}">Ver ocorr&#234;ncias abertas</a></details><script src="/delivery-alerts.js?v=1" defer></script>@endif @yield('content')</div>
     <footer>CadapioWeb · Canal próprio, operação conectada.</footer>
 </main></div></body></html>

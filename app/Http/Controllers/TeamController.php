@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\SaasSubscriptions;
+use App\Services\TenantState;
 use App\Support\Audit;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -28,6 +30,11 @@ class TeamController extends Controller
             'staff_profile' => 'required|in:operator,kitchen,waiter', 'stores' => 'required|array|min:1|max:100', 'stores.*' => 'required|integer|distinct']);
         $this->validateStores($request, $data['stores']);
         DB::transaction(function () use ($request, $data): void {
+            $tenantId = (int) $request->user()->tenant_id;
+            $subscriptions = app(SaasSubscriptions::class);
+            $subscriptions->lockTenant($tenantId);
+            abort_unless(app(TenantState::class)->active($tenantId), 403);
+            $subscriptions->requireCapacity($tenantId, 'users');
             $user = new User;
             $user->name = $data['name'];
             $user->email = $data['email'];
@@ -51,7 +58,14 @@ class TeamController extends Controller
         $stores = $data['stores'] ?? [];
         $this->validateStores($request, $stores);
         DB::transaction(function () use ($request, $id, $data, $stores): void {
+            $tenantId = (int) $request->user()->tenant_id;
+            $subscriptions = app(SaasSubscriptions::class);
+            $subscriptions->lockTenant($tenantId);
+            abort_unless(app(TenantState::class)->active($tenantId), 403);
             $user = User::where('id', $id)->where('tenant_id', $request->user()->tenant_id)->where('role', 'staff')->lockForUpdate()->firstOrFail();
+            if (! $user->access_enabled && $data['access_enabled']) {
+                $subscriptions->requireCapacity($tenantId, 'users');
+            }
             $user->staff_profile = $data['staff_profile'];
             $user->access_enabled = $data['access_enabled'];
             $user->remember_token = Str::random(60);

@@ -13,6 +13,8 @@ use App\Services\OnlinePayment;
 use App\Services\OrderInventory;
 use App\Services\OrderProduction;
 use App\Services\OrderScheduling;
+use App\Services\SaasSubscriptions;
+use App\Services\TenantState;
 use App\Services\WhatsappNotifications;
 use App\Support\Audit;
 use App\Support\MoneyInput;
@@ -36,6 +38,11 @@ class PlatformController extends Controller
 
     public function home()
     {
+        if (auth()->user()->role === 'owner' && app(TenantState::class)->administrativelyActive(auth()->user()->tenant_id)
+            && ! app(TenantState::class)->active(auth()->user()->tenant_id)) {
+            return redirect('/minha-assinatura');
+        }
+
         return redirect(match (auth()->user()->role) {
             'admin' => '/admin','courier' => '/courier','staff' => auth()->user()->staff_profile === 'waiter' ? '/dining' : '/operation',default => '/dashboard'
         });
@@ -145,7 +152,13 @@ class PlatformController extends Controller
     {
         MoneyInput::normalize($r, ['base_fare' => 'base_cents', 'per_km_fare' => 'per_km_cents', 'minimum_fare' => 'minimum_cents', 'customer_fee' => 'customer_fee_cents']);
         $d = $r->validate(['name' => 'required|string|max:100', 'slug' => 'required|alpha_dash|max:100|unique:stores', 'address' => 'required|string|max:240', 'latitude' => 'required|numeric|between:-90,90', 'longitude' => 'required|numeric|between:-180,180', 'rate_mode' => 'required|in:fixed,per_km,per_ride', 'base_cents' => 'required|integer|min:0|max:100000', 'per_km_cents' => 'required|integer|min:0|max:100000', 'minimum_cents' => 'required|integer|min:0|max:100000', 'customer_fee_cents' => 'required|integer|min:0|max:100000']);
-        DB::table('stores')->insert($d + ['tenant_id' => $this->tid(), 'created_at' => now(), 'updated_at' => now()]);
+        DB::transaction(function () use ($d): void {
+            $subscriptions = app(SaasSubscriptions::class);
+            $subscriptions->lockTenant($this->tid());
+            abort_unless(app(TenantState::class)->active($this->tid()), 403);
+            $subscriptions->requireCapacity($this->tid(), 'stores');
+            DB::table('stores')->insert($d + ['tenant_id' => $this->tid(), 'created_at' => now(), 'updated_at' => now()]);
+        });
 
         return back()->with('success', 'Loja criada.');
     }

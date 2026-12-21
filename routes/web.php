@@ -46,6 +46,7 @@ use App\Http\Controllers\ProductSaleHoursController;
 use App\Http\Controllers\ProductSalesController;
 use App\Http\Controllers\ReferralController;
 use App\Http\Controllers\RepeatOrderController;
+use App\Http\Controllers\SaasPlanController;
 use App\Http\Controllers\StaffOperationController;
 use App\Http\Controllers\StoreAddressController;
 use App\Http\Controllers\StoreFinanceController;
@@ -55,6 +56,7 @@ use App\Http\Controllers\TenantSetupController;
 use App\Http\Controllers\WhatsappController;
 use App\Http\Controllers\WhatsappInboxController;
 use App\Http\Controllers\WhatsappNotificationController;
+use App\Http\Middleware\RequireActiveSubscription;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => view('welcome'));
@@ -88,7 +90,8 @@ Route::get('/mesa/{token}', [DiningCallController::class, 'guest'])->where('toke
 Route::post('/mesa/{token}', [DiningCallController::class, 'request'])->where('token', '[a-f0-9]{64}')->middleware('throttle:dining-guest-call')->name('dining.guest-request');
 Route::get('/media/stores/{id}/{kind}', [CatalogController::class, 'branding'])->whereIn('kind', ['logo', 'cover'])->name('stores.branding');
 Route::post('/webhooks/evolution/{id}', [WhatsappController::class, 'webhook'])->middleware('throttle:120,1,webhooks-evolution-id:');
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', RequireActiveSubscription::class])->group(function () {
+    Route::get('/minha-assinatura', [SaasPlanController::class, 'mine'])->name('saas.mine');
     Route::get('/stores/{id}/delivery-areas', [DeliveryAreaController::class, 'index'])->whereNumber('id')->name('delivery-areas.index');
     Route::post('/stores/{id}/delivery-areas', [DeliveryAreaController::class, 'save'])->whereNumber('id')->middleware('throttle:30,1,delivery-area-save:')->name('delivery-areas.save');
     Route::post('/stores/{id}/delivery-areas/test', [DeliveryAreaController::class, 'test'])->whereNumber('id')->middleware('throttle:10,1,delivery-area-test:')->name('delivery-areas.test');
@@ -192,6 +195,13 @@ Route::middleware('auth')->group(function () {
     Route::get('/delivery-incidents/{incidentId}/photo', [DeliveryRecordController::class, 'incidentPhoto'])->whereNumber('incidentId')->name('delivery-incidents.photo');
     Route::post('/deliveries/{id}/incidents', [DeliveryRecordController::class, 'create'])->whereNumber('id')->middleware('throttle:10,1,deliveries-id-incidents:')->name('delivery-incidents.create');
     Route::middleware('access:admin')->group(function () {
+        Route::get('/admin/planos', [SaasPlanController::class, 'index'])->name('saas.plans');
+        Route::post('/admin/planos', [SaasPlanController::class, 'save'])->name('saas.plans.create');
+        Route::post('/admin/planos/{id}', [SaasPlanController::class, 'save'])->whereNumber('id')->name('saas.plans.update');
+        Route::get('/admin/assinaturas/{id}', [SaasPlanController::class, 'show'])->whereNumber('id')->name('saas.subscription');
+        Route::post('/admin/assinaturas/{id}/assign', [SaasPlanController::class, 'assign'])->whereNumber('id')->name('saas.assign');
+        Route::post('/admin/assinaturas/{id}/suspend', [SaasPlanController::class, 'suspend'])->whereNumber('id')->name('saas.suspend');
+        Route::post('/admin/assinaturas/{id}/renew', [SaasPlanController::class, 'renew'])->whereNumber('id')->name('saas.renew');
         Route::get('/admin/ifood', [IfoodController::class, 'admin'])->name('ifood.admin');
         Route::post('/admin/ifood/diagnostics', [IfoodController::class, 'diagnostics'])->middleware('throttle:2,1,admin-ifood-diagnostics:')->name('ifood.diagnostics');
         Route::post('/admin/ifood/configure', [IfoodController::class, 'configure'])->name('ifood.configure');
