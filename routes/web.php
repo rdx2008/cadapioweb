@@ -51,6 +51,7 @@ use App\Http\Controllers\StoreAddressController;
 use App\Http\Controllers\StoreFinanceController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TenantAdminController;
+use App\Http\Controllers\TenantSetupController;
 use App\Http\Controllers\WhatsappController;
 use App\Http\Controllers\WhatsappInboxController;
 use App\Http\Controllers\WhatsappNotificationController;
@@ -215,6 +216,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/admin/evolution/test', [PlatformController::class, 'evolutionTest'])->middleware('throttle:6,1,admin-evolution-test:')->name('evolution.test');
     });
     Route::middleware('access:owner')->group(function () {
+        Route::get('/configuracao-inicial', [TenantSetupController::class, 'index'])->name('tenant.setup');
         Route::post('/stores/{id}/fiscal', [FiscalSettingsController::class, 'save'])->whereNumber('id')->middleware('throttle:20,1,fiscal-settings:')->name('fiscal.settings.save');
         Route::post('/stores/{id}/fiscal/certificate', [FiscalSettingsController::class, 'certificate'])->whereNumber('id')->middleware('throttle:6,1,fiscal-certificate:')->name('fiscal.certificate.save');
         Route::post('/stores/{id}/fiscal/status', [FiscalSettingsController::class, 'status'])->whereNumber('id')->middleware('throttle:6,1,fiscal-status:')->name('fiscal.status');

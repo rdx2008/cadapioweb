@@ -25,7 +25,7 @@
                 ['/dashboard','home','Visão geral'],
                 ['Operação','orders', [['/dashboard#pedidos','orders','Pedidos'],['/kitchen','menu','Cozinha'],['/pos','store','PDV'],['/dining','store','Mesas e comandas'],['/expedition','truck','Entregas']]],
                 ['Gestão','chart', [['/finance','chart','Financeiro'],['/cash','orders','Caixa'],['/bi','chart','BI e crescimento'],['/customers','users','Clientes'],['/inventory','menu','Estoque e insumos'],['/inventory/purchases','orders','Compras'],['/inventory/costs','chart','Custos e margens']]],
-                ['Minha empresa','store', [['/catalog','menu','Cardápio'],['/dashboard#lojas','store','Lojas'],['/team','users','Equipe e acessos']]],
+                ['Minha empresa','store', [['/catalog','menu','Cardápio'],['/configuracao-inicial','check','Configuração inicial'],['/dashboard#lojas','store','Lojas'],['/team','users','Equipe e acessos']]],
                 ['Integrações','chat', [['/whatsapp-inbox','chat','Atendimento WhatsApp'],['/dashboard#whatsapp','chat','Conexão do WhatsApp'],['/integrations/ifood','store','Integração iFood']]],
             ],
         };
