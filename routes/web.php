@@ -46,6 +46,7 @@ use App\Http\Controllers\ProductSaleHoursController;
 use App\Http\Controllers\ProductSalesController;
 use App\Http\Controllers\ReferralController;
 use App\Http\Controllers\RepeatOrderController;
+use App\Http\Controllers\SaasBillingController;
 use App\Http\Controllers\SaasPlanController;
 use App\Http\Controllers\StaffOperationController;
 use App\Http\Controllers\StoreAddressController;
@@ -60,6 +61,7 @@ use App\Http\Middleware\RequireActiveSubscription;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => view('welcome'));
+Route::post('/webhooks/saas/asaas', [SaasBillingController::class, 'webhook'])->name('saas.webhook');
 Route::middleware('guest')->group(function () {
     Route::view('/login', 'auth.login')->name('login');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:6,1,login:');
@@ -92,6 +94,8 @@ Route::get('/media/stores/{id}/{kind}', [CatalogController::class, 'branding'])-
 Route::post('/webhooks/evolution/{id}', [WhatsappController::class, 'webhook'])->middleware('throttle:120,1,webhooks-evolution-id:');
 Route::middleware(['auth', RequireActiveSubscription::class])->group(function () {
     Route::get('/minha-assinatura', [SaasPlanController::class, 'mine'])->name('saas.mine');
+    Route::post('/minha-assinatura/checkout', [SaasBillingController::class, 'checkout'])->middleware('throttle:6,1')->name('saas.checkout');
+    Route::post('/minha-assinatura/cancel', [SaasBillingController::class, 'cancel'])->middleware('throttle:6,1')->name('saas.billing.cancel');
     Route::get('/stores/{id}/delivery-areas', [DeliveryAreaController::class, 'index'])->whereNumber('id')->name('delivery-areas.index');
     Route::post('/stores/{id}/delivery-areas', [DeliveryAreaController::class, 'save'])->whereNumber('id')->middleware('throttle:30,1,delivery-area-save:')->name('delivery-areas.save');
     Route::post('/stores/{id}/delivery-areas/test', [DeliveryAreaController::class, 'test'])->whereNumber('id')->middleware('throttle:10,1,delivery-area-test:')->name('delivery-areas.test');
@@ -198,6 +202,7 @@ Route::middleware(['auth', RequireActiveSubscription::class])->group(function ()
         Route::get('/admin/planos', [SaasPlanController::class, 'index'])->name('saas.plans');
         Route::post('/admin/planos', [SaasPlanController::class, 'save'])->name('saas.plans.create');
         Route::post('/admin/planos/{id}', [SaasPlanController::class, 'save'])->whereNumber('id')->name('saas.plans.update');
+        Route::post('/admin/assinaturas/{id}/cancel-billing', [SaasBillingController::class, 'cancel'])->whereNumber('id')->middleware('throttle:6,1')->name('saas.billing.admin-cancel');
         Route::get('/admin/assinaturas/{id}', [SaasPlanController::class, 'show'])->whereNumber('id')->name('saas.subscription');
         Route::post('/admin/assinaturas/{id}/assign', [SaasPlanController::class, 'assign'])->whereNumber('id')->name('saas.assign');
         Route::post('/admin/assinaturas/{id}/suspend', [SaasPlanController::class, 'suspend'])->whereNumber('id')->name('saas.suspend');

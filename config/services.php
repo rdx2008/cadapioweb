@@ -1,6 +1,12 @@
 <?php
 
 return [
+
+    'saas_asaas' => [
+        'environment' => env('SAAS_ASAAS_ENVIRONMENT', 'sandbox'),
+        'key' => env('SAAS_ASAAS_API_KEY'),
+        'webhook_token' => env('SAAS_ASAAS_WEBHOOK_TOKEN'),
+    ],
     'delivery_map' => ['tiles' => env('DELIVERY_MAP_TILES_URL', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png')],
     'geoapify' => [
         'key' => env('GEOAPIFY_API_KEY'),

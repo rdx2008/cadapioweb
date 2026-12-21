@@ -118,6 +118,9 @@ class WhatsappInbox
 
     private function autoReply(object $conversation, string $text): void
     {
+        if (! app(SaasSubscriptions::class)->features((int) $conversation->tenant_id)['whatsapp_inbox']) {
+            return;
+        }
         try {
             $this->send($conversation, null, $text, null);
         } catch (ValidationException) {

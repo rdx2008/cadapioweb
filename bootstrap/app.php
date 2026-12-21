@@ -15,7 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $m->alias(['access' => Access::class]);
         $m->api(prepend: [ForceJsonResponse::class]);
         $m->web(append: [RememberScreen::class]);
-        $m->preventRequestForgery(except: ['webhooks/evolution/*', 'wp/p', 'wp/i/*']);
+        $m->preventRequestForgery(except: ['webhooks/evolution/*', 'wp/p', 'wp/i/*', 'webhooks/saas/asaas']);
     })
     ->withExceptions(function (Exceptions $e): void {
         $e->dontFlash(['client_secret', 'token', 'credential', 'delivery_code']);

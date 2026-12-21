@@ -29,11 +29,19 @@
                 ['Integrações','chat', [['/whatsapp-inbox','chat','Atendimento WhatsApp'],['/dashboard#whatsapp','chat','Conexão do WhatsApp'],['/integrations/ifood','store','Integração iFood']]],
             ],
         };
+        $viewer = auth()->user();
+        $planFeatures = in_array($viewer->role, ['owner', 'staff'], true) && $viewer->tenant_id
+            ? app(\App\Services\SaasSubscriptions::class)->features((int) $viewer->tenant_id) : [];
         @endphp
         @foreach($nav as [$target,$icon,$label])
             @if(is_array($label))
             <details class="nav-section" data-nav-section><summary>@include('partials.icon',['name'=>$icon])<span>{{ $target }}</span><i class="nav-chevron" aria-hidden="true"></i></summary><div class="nav-children">
-                @foreach($label as [$href,$childIcon,$childLabel])@include('partials.nav-link',['href'=>$href,'icon'=>$childIcon,'label'=>$childLabel])@endforeach
+                @foreach($label as [$href,$childIcon,$childLabel])
+                    @php($feature = \App\Services\SaasSubscriptions::featureForPath($href))
+                    @if(!$feature || ($planFeatures[$feature] ?? true))
+                        @include('partials.nav-link',['href'=>$href,'icon'=>$childIcon,'label'=>$childLabel])
+                    @endif
+                @endforeach
             </div></details>
             @else
                 @include('partials.nav-link',['href'=>$target,'icon'=>$icon,'label'=>$label])

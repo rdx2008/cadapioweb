@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\SaasBilling;
 use App\Services\TenantState;
 use App\Support\Audit;
 use Illuminate\Http\RedirectResponse;
@@ -47,6 +48,10 @@ class TenantAdminController extends Controller
         DB::transaction(function () use ($id, $data, $state): void {
             $company = DB::table('tenants')->where('id', $id)->lockForUpdate()->firstOrFail();
             abort_if($company->deleted_at, 409, 'Restaure a empresa antes de alterar a situação.');
+            $subscriptionId = DB::table('saas_subscriptions')->where('tenant_id', $id)->value('id');
+            if ($data['status'] === 'suspended' && $subscriptionId) {
+                SaasBilling::requireManual($subscriptionId);
+            }
             DB::table('tenants')->where('id', $id)->update(['status' => $data['status'], 'suspension_reason' => $data['status'] === 'suspended' ? $data['reason'] : null, 'suspended_at' => $data['status'] === 'suspended' ? now() : null, 'updated_at' => now()]);
             if ($data['status'] === 'suspended') {
                 $state->stopNewOffers($id);
@@ -62,6 +67,10 @@ class TenantAdminController extends Controller
         $data = $request->validate(['confirm_slug' => 'required|string|max:80', 'current_password' => 'required|current_password:web']);
         DB::transaction(function () use ($id, $data, $state): void {
             $company = DB::table('tenants')->where('id', $id)->lockForUpdate()->firstOrFail();
+            $subscriptionId = DB::table('saas_subscriptions')->where('tenant_id', $id)->value('id');
+            if ($subscriptionId) {
+                SaasBilling::requireManual($subscriptionId);
+            }
             if ($data['confirm_slug'] !== $company->slug) {
                 throw ValidationException::withMessages(['confirm_slug' => 'Digite o identificador exato da empresa para confirmar.']);
             }

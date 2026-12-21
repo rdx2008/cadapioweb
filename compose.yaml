@@ -47,6 +47,9 @@ services:
         environment:
             <<: *environment
             SERVICE_URL_WEB_8080: /
+            SAAS_ASAAS_ENVIRONMENT: ${SAAS_ASAAS_ENVIRONMENT:-sandbox}
+            SAAS_ASAAS_API_KEY: ${SAAS_ASAAS_API_KEY:-}
+            SAAS_ASAAS_WEBHOOK_TOKEN: ${SAAS_ASAAS_WEBHOOK_TOKEN:-}
         expose:
             - "8080"
         healthcheck:

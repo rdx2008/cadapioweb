@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\SaasBilling;
 use App\Services\SaasSubscriptions;
 use App\Support\Audit;
 use App\Support\MoneyInput;
@@ -29,7 +30,7 @@ class SaasPlanController extends Controller
 
         $monthlyRevenue = $tenants->whereIn('state', ['active', 'grace'])->sum('price_cents');
         $monthStart = now('America/Sao_Paulo')->startOfMonth()->utc();
-        $receipts = DB::table('saas_payments')->where('paid_at', '>=', $monthStart)->sum('amount_cents');
+        $receipts = DB::table('saas_payments')->where('paid_at', '>=', $monthStart)->whereNull('refunded_at')->sum('amount_cents');
 
         return view('saas.plans', ['plans' => DB::table('saas_plans')->orderBy('name')->get(), 'tenants' => $tenants,
             'monthlyRevenue' => $monthlyRevenue, 'receipts' => $receipts]);
@@ -47,7 +48,15 @@ class SaasPlanController extends Controller
             'max_stores' => 'nullable|integer|min:1|max:100000',
             'max_users' => 'nullable|integer|min:1|max:100000',
             'enabled' => 'required|boolean',
+            'features' => 'required|array:analytics,customers,whatsapp_inbox',
+            'features.*' => 'required|boolean',
         ]);
+        foreach (array_keys(SaasSubscriptions::FEATURES) as $feature) {
+            if (! array_key_exists($feature, $data['features'])) {
+                throw ValidationException::withMessages(['features' => 'Selecione a disponibilidade de cada funcionalidade.']);
+            }
+        }
+        $data['features'] = json_encode(array_map(fn ($value) => (bool) $value, $data['features']), JSON_THROW_ON_ERROR);
         DB::transaction(function () use ($data, $id): void {
             $planId = $id;
             if ($id !== null) {
@@ -90,6 +99,9 @@ class SaasPlanController extends Controller
             abort_unless(DB::table('tenants')->where('id', $id)->whereNull('deleted_at')->exists(), 404);
             $plan = DB::table('saas_plans')->where('id', $data['plan_id'])->where('enabled', true)->lockForUpdate()->firstOrFail();
             $current = DB::table('saas_subscriptions')->where('tenant_id', $id)->lockForUpdate()->first();
+            if ($current) {
+                SaasBilling::requireManual($current->id);
+            }
             $subscriptions->requirePlanFits($id, $plan);
             if ($data['mode'] === 'trial' && ($current || $plan->trial_days < 1)) {
                 throw ValidationException::withMessages(['mode' => 'O período de teste só está disponível na primeira atribuição e exige um plano com teste.']);
@@ -122,6 +134,7 @@ class SaasPlanController extends Controller
             $subscriptions->lockTenant($id);
             abort_unless(DB::table('tenants')->where('id', $id)->whereNull('deleted_at')->exists(), 404);
             $subscription = DB::table('saas_subscriptions')->where('tenant_id', $id)->lockForUpdate()->firstOrFail();
+            SaasBilling::requireManual($subscription->id);
             DB::table('saas_subscriptions')->where('id', $subscription->id)->update(['status' => 'suspended', 'updated_at' => now()]);
             Audit::record('saas.subscription_suspended', [], $id);
         });
@@ -137,6 +150,7 @@ class SaasPlanController extends Controller
             $subscriptions->lockTenant($id);
             abort_unless(DB::table('tenants')->where('id', $id)->whereNull('deleted_at')->exists(), 404);
             $subscription = DB::table('saas_subscriptions')->where('tenant_id', $id)->lockForUpdate()->firstOrFail();
+            SaasBilling::requireManual($subscription->id);
             $existing = DB::table('saas_payments')->where('request_key', $data['request_key'])->first();
             if ($existing) {
                 abort_unless((int) $existing->tenant_id === $id, 409);

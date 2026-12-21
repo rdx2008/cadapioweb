@@ -3,7 +3,8 @@
 @section('content')
 @php
     $labels = ['unassigned'=>'Sem plano','trial'=>'Em teste','active'=>'Ativa','grace'=>'Em tolerância','expired'=>'Vencida','suspended'=>'Suspensa'];
-    $methods = ['pix'=>'Pix','bank_transfer'=>'Transferência','cash'=>'Dinheiro','other'=>'Outro','courtesy'=>'Cortesia'];
+    $methods = ['pix'=>'Pix','bank_transfer'=>'Transferência','cash'=>'Dinheiro','other'=>'Outro','courtesy'=>'Cortesia','asaas_card'=>'Cartão pelo Asaas'];
+    $billing = app(\App\Services\SaasBilling::class);
     $date = fn($value) => \Illuminate\Support\Carbon::parse($value)->timezone('America/Sao_Paulo')->format('d/m/Y H:i');
 @endphp
 <div class="heading"><span class="eyebrow">{{ $admin?'Plataforma':'Minha empresa' }}</span><h1>{{ $admin?'Assinatura da empresa':'Minha assinatura' }}</h1><p class="muted">{{ $tenant->name }}</p></div>
@@ -18,6 +19,12 @@
             <p>Tolerância até {{ $date($subscription->grace_ends_at) }}</p>
         @endif
         <p>Lojas {{ $stores }} / {{ $plan->max_stores ?? 'Ilimitado' }} · Usuários ativos {{ $users }} / {{ $plan->max_users ?? 'Ilimitado' }}</p>
+        <h3>Funcionalidades do plano</h3>
+        <ul>
+            @foreach(\App\Services\SaasSubscriptions::FEATURES as $key => $label)
+                <li>{{ $label }} · {{ $features[$key] ? 'Incluído' : 'Indisponível' }}</li>
+            @endforeach
+        </ul>
     @else
         <p class="muted">O acesso atual permanece disponível até a atribuição de um plano.</p>
     @endif
@@ -25,7 +32,34 @@
         <p class="notice">A operação está indisponível por causa da assinatura. Entre em contato com a administração para regularizar o acesso.</p>
     @endif
 </section>
-@if($admin)
+@if($subscription && ($agreement || (!$admin && $billing->configured() && $subscription->price_cents > 0)))
+<section class="card" style="margin-top:18px">
+    <h2>Cobrança automática</h2>
+    @if($agreement)
+        <p>{{ $agreement->status === 'active' ? 'Renovação mensal por cartão ativa.' : 'Aguardando confirmação do checkout.' }} {{ $agreement->environment === 'sandbox' ? 'Ambiente de teste.' : '' }}</p>
+        @if($billing->configured() && $agreement->environment === $billing->environment())
+            <form method="post" action="{{ $admin ? route('saas.billing.admin-cancel',$tenant->id) : route('saas.billing.cancel') }}" class="fields">
+                @csrf
+                <label class="option-choice"><input type="checkbox" name="confirm" value="1" required>Confirmo o encerramento de novas cobranças.</label>
+                <button class="secondary">Encerrar cobrança automática</button>
+            </form>
+        @endif
+    @endif
+    @if(!$admin && $billing->configured() && $state !== 'suspended')
+        @if((!$agreement && in_array($state,['expired','grace'],true)) || ($agreement && $agreement->status === 'pending' && $agreement->environment === $billing->environment() && now()->lt(\Illuminate\Support\Carbon::parse($agreement->expires_at))))
+            <form method="post" action="{{ route('saas.checkout') }}" class="fields">
+                @csrf
+                <p class="full">O cartão é cadastrado no Asaas. A mensalidade de R$ {{ number_format($subscription->price_cents/100,2,',','.') }} é renovada automaticamente. {{ $billing->environment() === 'sandbox' ? 'Ambiente de teste.' : '' }}</p>
+                <label class="option-choice"><input type="checkbox" name="confirm" value="1" required>Concordo com a cobrança mensal por cartão.</label>
+                <button>{{ $agreement ? 'Abrir checkout novamente' : 'Ativar no Asaas' }}</button>
+            </form>
+        @elseif(!$agreement)
+            <p>A adesão ao cartão fica disponível ao final do período atual.</p>
+        @endif
+    @endif
+</section>
+@endif
+@if($admin && !$agreement)
 <section class="card" style="margin-top:18px">
     <h2>{{ $subscription?'Alterar atribuição':'Atribuir plano' }}</h2>
     <p class="muted">A atribuição substitui o período e o preço contratado. O histórico de pagamentos é preservado.</p>
@@ -69,6 +103,7 @@
     <div style="padding:12px 0;border-bottom:1px solid #e4e7eb">
         <strong>R$ {{ number_format($payment->amount_cents/100,2,',','.') }}</strong> · {{ $methods[$payment->method] ?? $payment->method }}
         <br><span class="muted">Registrado em {{ $date($payment->paid_at) }} · Período de {{ $date($payment->period_starts_at) }} até {{ $date($payment->period_ends_at) }}</span>
+        @if($payment->refunded_at)<br><span class="badge">Estorno ou contestação · conferir período com a administração</span>@endif
         @if($payment->reference)<br><span class="muted">Referência {{ $payment->reference }}</span>@endif
     </div>
     @empty
