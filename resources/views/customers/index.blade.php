@@ -9,6 +9,7 @@
         <h1>Clientes e recorrência</h1><p><a href="{{ route('feedback.index',['store_id'=>$store?->id]) }}">Avaliações dos clientes →</a></p>
         <p>Veja quem voltou a comprar, quando foi o último pedido e quanto cada cliente gastou na loja.</p>
         @if($store)
+            <a href="{{ route('customers.loyalty', $store->id) }}">Fidelidade →</a>
             <a href="{{ route('referrals.index', ['store_id' => $store->id]) }}">Indicações e recompensas →</a>
         @endif
     </div>
@@ -38,6 +39,22 @@
                 <select name="sort">
                     @foreach(['recent' => 'Última compra', 'frequency' => 'Mais compras', 'value' => 'Maior valor gasto'] as $value => $label)
                         <option value="{{ $value }}" @selected(request('sort') === $value)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <label>Última compra nos últimos dias
+                <input type="number" name="last_days" min="1" max="3650" value="{{ request('last_days') }}">
+            </label>
+            <label>Mínimo de compras
+                <input type="number" name="min_visits" min="1" max="10000" value="{{ request('min_visits') }}">
+            </label>
+            <label>Total gasto a partir de (R$)
+                <input name="min_spend" inputmode="decimal" value="{{ request('min_spend') }}">
+            </label>
+            <label>Categoria atual dos produtos comprados
+                <select name="category"><option value="">Todas</option>
+                    @foreach($categories as $category)
+                        <option value="{{ $category }}" @selected(request('category') === $category)>{{ $category }}</option>
                     @endforeach
                 </select>
             </label>

@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\User;
+use App\Services\BusinessIntelligence;
+use App\Services\CustomerLoyalty;
 use App\Services\DispatchService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +29,11 @@ Artisan::command('dispatch:tick', function (DispatchService $s) {
     DB::table('rides')->whereIn('status', ['searching', 'offered', 'broadcast'])->orderBy('id')->pluck('id')->each(fn ($id) => $s->dispatch($id));
     $this->info('Despacho reconciliado.');
 });
+Artisan::command('loyalty:sync', function (CustomerLoyalty $loyalty, BusinessIntelligence $bi): void {
+    $this->info($loyalty->sync($bi).' créditos registrados.');
+});
+Schedule::command('loyalty:sync')->everyFiveMinutes()->withoutOverlapping(15)->runInBackground();
+
 Schedule::command('dispatch:tick')->everyTenSeconds()->withoutOverlapping();
 Schedule::command('payments:sync')->everyThirtySeconds()->withoutOverlapping(5)->runInBackground();
 Schedule::command('finance:recurrences')->hourly()->withoutOverlapping(10)->runInBackground();

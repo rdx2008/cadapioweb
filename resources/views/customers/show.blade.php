@@ -9,7 +9,7 @@
     <div class="heading">
         <h1>{{ $latest->customer_name ?: 'Cliente' }}</h1>
         <p>{{ $latest->phone }} · {{ $store->name }}</p>
-        @if($referralsEnabled)
+        @if($referralsEnabled && $totals->visits > 0)
             <form method="post" action="{{ route('referrals.invite', $latest->id) }}">
                 @csrf
                 <button>Criar ou consultar link de indicação</button>
@@ -20,11 +20,51 @@
     <div class="grid">
         <section class="card"><small>Compras</small><h2>{{ $totals->visits }}</h2></section>
         <section class="card"><small>Total gasto</small><h2>R$ {{ number_format($totals->total_cents / 100, 2, ',', '.') }}</h2></section>
-        <section class="card"><small>Ticket médio</small><h2>R$ {{ number_format($totals->total_cents / $totals->visits / 100, 2, ',', '.') }}</h2></section>
+        <section class="card"><small>Ticket médio</small><h2>R$ {{ number_format($totals->total_cents / max(1, $totals->visits) / 100, 2, ',', '.') }}</h2></section>
     </div>
     <section class="card">
+        <h2>Preferências para ofertas</h2>
+        <p>Registre a escolha comunicada pelo cliente para cada canal.</p>
+        @if($preferences)
+            <p class="muted">Último registro em {{ Illuminate\Support\Carbon::parse($preferences->updated_at, 'UTC')->timezone($store->timezone ?? 'America/Sao_Paulo')->format('d/m/Y H:i') }}.</p>
+        @endif
+        @if($whatsappBlocked)<p class="notice">Este número pediu bloqueio pelo WhatsApp. A escolha abaixo não altera esse bloqueio.</p>@endif
+        <form class="fields" method="post" action="{{ route('customers.preferences', $store->id) }}">
+            @csrf
+            <input type="hidden" name="customer" value="{{ request('customer') }}">
+            @foreach(['whatsapp' => 'WhatsApp', 'phone' => 'Ligação'] as $channel => $label)
+                <label>{{ $label }}
+                    <select name="{{ $channel }}">
+                        @foreach(['unknown' => 'Sem confirmação', 'allowed' => 'Autorizado', 'blocked' => 'Recusado'] as $value => $status)
+                            <option value="{{ $value }}" @selected(old($channel, $preferences?->$channel ?? 'unknown') === $value)>{{ $status }}</option>
+                        @endforeach
+                    </select>
+                </label>
+            @endforeach
+            <label class="option-choice full"><input type="checkbox" name="confirm" value="1" required>Confirmo que a escolha foi informada pelo cliente.</label>
+            <button>Registrar preferências</button>
+        </form>
+    </section>
+    <section class="card">
+        <h2>Extrato de fidelidade</h2>
+        <p><strong>{{ $balance }}</strong> ponto(s) válidos</p>
+        @forelse($ledger as $credit)
+            @php
+                $expiry = Illuminate\Support\Carbon::parse($credit->expires_at, 'UTC');
+                $status = $credit->status !== 'completed' || $credit->payment_status !== 'paid'
+                    ? 'Revertido' : ($expiry->isPast() ? 'Expirado' : 'Disponível');
+            @endphp
+            <p><a href="{{ url('/orders/'.$credit->order_id) }}">Pedido #{{ $credit->order_id }}</a>
+                · {{ $credit->points }} ponto(s) · {{ $status }}
+                · Validade {{ $expiry->timezone($store->timezone ?? 'America/Sao_Paulo')->format('d/m/Y') }}</p>
+        @empty
+            <p class="muted">Nenhum crédito registrado para este cliente.</p>
+        @endforelse
+        {{ $ledger->links() }}
+    </section>
+    <section class="card">
         <h2>Pedidos concluídos e pagos</h2>
-        <p>Primeira compra em {{ Illuminate\Support\Carbon::parse($totals->first_purchase, 'UTC')->timezone($store->timezone)->format('d/m/Y') }}.</p>
+        @if($totals->first_purchase)<p>Primeira compra em {{ Illuminate\Support\Carbon::parse($totals->first_purchase, 'UTC')->timezone($store->timezone)->format('d/m/Y') }}.</p>@endif
         <div class="table-scroll">
             <table>
                 <thead><tr><th>Pedido</th><th>Data</th><th>Canal</th><th>Total</th></tr></thead>

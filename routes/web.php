@@ -258,6 +258,9 @@ Route::middleware(['auth', RequireActiveSubscription::class])->group(function ()
         Route::get('/feedback', [OrderFeedbackController::class, 'index'])->name('feedback.index');
         Route::post('/feedback/{id}/treat', [OrderFeedbackController::class, 'treat'])->whereNumber('id')->name('feedback.treat');
         Route::get('/customers/{storeId}', [CustomerController::class, 'show'])->whereNumber('storeId')->name('customers.show');
+        Route::post('/customers/{storeId}/preferences', [CustomerController::class, 'preferences'])->whereNumber('storeId')->name('customers.preferences');
+        Route::get('/customers/{storeId}/loyalty', [CustomerController::class, 'loyalty'])->whereNumber('storeId')->name('customers.loyalty');
+        Route::post('/customers/{storeId}/loyalty', [CustomerController::class, 'saveLoyalty'])->whereNumber('storeId')->name('customers.loyalty.save');
         Route::get('/finance', [StoreFinanceController::class, 'index'])->name('finance.index');
         Route::get('/finance/planning', [FinancePlanningController::class, 'index'])->name('finance.planning');
         Route::post('/finance/recurrences/preview', [FinancePlanningController::class, 'preview'])->name('finance.recurrences.preview');

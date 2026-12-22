@@ -12,6 +12,39 @@ class CustomerHistoryTest extends TestCase
 {
     use BuildsPlatform, RefreshDatabase;
 
+    public function test_preferences_and_loyalty_follow_store_and_order_status(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $tenant = $this->tenant();
+        $store = $this->store($tenant);
+        $this->actingAs($this->owner($tenant));
+        $oldOrder = $this->order($tenant, $store);
+        DB::table('orders')->where('id', $oldOrder)->update(['status' => 'completed', 'payment_status' => 'paid', 'created_at' => now()->subDay()]);
+
+        $this->post(route('customers.loyalty.save', $store), ['enabled' => '1', 'spend' => '10,00', 'valid_days' => '2'])->assertRedirect();
+        $order = $this->order($tenant, $store);
+        DB::table('orders')->where('id', $order)->update(['status' => 'completed', 'payment_status' => 'paid', 'discount_cents' => 100]);
+        $this->artisan('loyalty:sync')->assertSuccessful();
+        $this->artisan('loyalty:sync')->assertSuccessful();
+        $this->assertDatabaseCount('customer_loyalty_credits', 1);
+        $this->assertDatabaseHas('customer_loyalty_credits', ['order_id' => $order, 'points' => 2]);
+
+        $token = Crypt::encryptString($tenant.':11999999999');
+        $detail = route('customers.show', ['storeId' => $store, 'customer' => $token]);
+        $this->post(route('customers.preferences', $store), [
+            'customer' => $token, 'whatsapp' => 'blocked', 'phone' => 'allowed', 'confirm' => '1',
+        ])->assertRedirect($detail);
+        $this->assertDatabaseHas('customer_contact_preferences', ['store_id' => $store, 'whatsapp' => 'blocked', 'phone' => 'allowed']);
+        $this->assertEquals(2, $this->get($detail)->assertOk()->viewData('balance'));
+
+        $this->travel(3)->days();
+        $this->assertEquals(0, $this->get($detail)->assertSee('Expirado')->viewData('balance'));
+        DB::table('orders')->where('id', $order)->update(['status' => 'cancelled']);
+        $this->get($detail)->assertOk()->assertSee('Revertido');
+        $this->get(route('customers.index', ['store_id' => $store, 'min_spend' => '500,00']))->assertOk()
+            ->assertSee('Nenhum cliente neste filtro.');
+    }
+
     public function test_history_groups_paid_completed_orders_and_enforces_store_scope(): void
     {
         $tenant = $this->tenant();
