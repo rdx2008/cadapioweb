@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\CashRegister;
+use App\Services\LoyaltyRedemptions;
 use App\Services\StoreAvailability;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\BuildsPlatform;
@@ -35,6 +37,52 @@ class PosCheckoutTest extends TestCase
         $response = $this->get('/pos/'.$f['store'].'/review/'.$f['key'])->assertOk();
 
         return ['review_hash' => hash('sha256', json_encode($response->viewData('draft'), JSON_THROW_ON_ERROR))];
+    }
+
+    public function test_loyalty_codes_are_shared_across_channels_and_restore_valid_points_on_cancellation(): void
+    {
+        $f = $this->fixture();
+        $phone = '11999999999';
+        $origin = $this->order($f['tenant'], $f['store']);
+        DB::table('orders')->where('id', $origin)->update(['status' => 'completed', 'payment_status' => 'paid']);
+        $rule = DB::table('customer_loyalty_rules')->insertGetId(['store_id' => $f['store'], 'cents_per_point' => 1000,
+            'valid_days' => 30, 'starts_at' => now()->subDay(), 'redeem_cents_per_point' => 100]);
+        $identity = $f['tenant'].':'.$phone;
+        $credit = DB::table('customer_loyalty_credits')->insertGetId(['rule_id' => $rule, 'store_id' => $f['store'],
+            'order_id' => $origin, 'customer_key' => $identity, 'points' => 3, 'earned_at' => now(), 'expires_at' => now()->addDay()]);
+        $token = Crypt::encryptString($identity);
+        $issue = fn (int $points) => $this->post(route('customers.loyalty.issue', $f['store']), [
+            'points' => $points, 'customer' => $token,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $issue(2);
+        $webCode = session('loyalty_issued.code');
+        $issue(2);
+        $otherCode = session('loyalty_issued.code');
+        $draftId = (string) Str::uuid();
+        $cart = ['customer_name' => 'Cliente', 'mode' => 'pickup', 'items' => [$f['product'] => 1],
+            'payment_method' => 'cash', 'idempotency_key' => $draftId, 'loyalty_code' => $webCode];
+        $this->postJson('/cardapio/loja/review', $cart + ['phone' => '11988888888'])
+            ->assertUnprocessable()->assertJsonValidationErrors('loyalty_code');
+        $review = $this->post('/cardapio/loja/review', $cart + ['phone' => '+55 (11) 99999-9999'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->get($review->headers->get('Location'))->assertOk()->assertSee('Fidelidade')->assertSee('13,00');
+        $this->post('/cardapio/loja', ['draft_id' => $draftId])->assertRedirect()->assertSessionHasNoErrors();
+        $this->post('/cardapio/loja', ['draft_id' => $draftId])->assertRedirect();
+        $webOrder = DB::table('orders')->where('idempotency_key', $draftId)->firstOrFail();
+        $this->assertEquals(1300, $webOrder->total_cents);
+        $this->assertDatabaseCount('customer_loyalty_allocations', 1);
+        foreach ([$webCode, $otherCode] as $code) {
+            $this->postJson('/pos/'.$f['store'].'/review', $f['data'] + ['phone' => $phone, 'loyalty_code' => $code])
+                ->assertUnprocessable()->assertJsonValidationErrors('loyalty_code');
+        }
+        DB::table('orders')->where('id', $webOrder->id)->update(['status' => 'cancelled']);
+        $f['data'] += ['phone' => $phone, 'loyalty_code' => $otherCode];
+        $hash = $this->prepare($f);
+        $this->post('/pos/'.$f['store'].'/review/'.$f['key'].'/confirm', $hash)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('orders', ['idempotency_key' => $f['key'], 'discount_cents' => 200, 'total_cents' => 2800]);
+        $this->assertDatabaseHas('customer_loyalty_allocations', ['credit_id' => $credit, 'points' => 2]);
+        $this->assertEquals(1, app(LoyaltyRedemptions::class)->available($f['store'], $identity)->sum('remaining'));
+        $this->travel(2)->days();
+        $this->assertEquals(0, app(LoyaltyRedemptions::class)->available($f['store'], $identity)->sum('remaining'));
     }
 
     public function test_sale_review_confirmation_snapshot_audit_and_retries(): void

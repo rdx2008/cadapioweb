@@ -26,7 +26,7 @@
 <strong>R$ {{ number_format($draft['quote']['fee_cents']/100,2,',','.') }}</strong>
 </div>
 @if($draft['quote']['discount_cents'] ?? 0)
-    <div class="review-line"><span>Cupom {{ $draft['quote']['coupon_code'] }}</span><strong>− R$ {{ number_format($draft['quote']['discount_cents']/100, 2, ',', '.') }}</strong></div>
+    <div class="review-line"><span>@if(isset($draft['quote']['loyalty_points'])) Fidelidade · {{ $draft['quote']['loyalty_points'] }} ponto(s) @else Cupom {{ $draft['quote']['coupon_code'] }} @endif</span><strong>− R$ {{ number_format($draft['quote']['discount_cents']/100, 2, ',', '.') }}</strong></div>
 @endif
 <div class="review-line">
 <h2>Total</h2>

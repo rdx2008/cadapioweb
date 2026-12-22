@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\BusinessIntelligence;
 use App\Services\CustomerLoyalty;
 use App\Services\Inventory;
+use App\Services\LoyaltyRedemptions;
 use App\Services\Referrals;
 use App\Services\WhatsappInbox;
 use App\Services\WhatsappNotifications;
@@ -89,7 +90,7 @@ class CustomerController extends Controller
         return response()->view('customers.index', compact('store', 'stores', 'customers', 'metrics', 'cutoff', 'categories'))->header('Cache-Control', 'private, no-store');
     }
 
-    public function show(Request $request, int $storeId, Inventory $access, BusinessIntelligence $bi, CustomerLoyalty $loyalty): Response
+    public function show(Request $request, int $storeId, Inventory $access, BusinessIntelligence $bi, CustomerLoyalty $loyalty, LoyaltyRedemptions $redemptions): Response
     {
         $user = $access->member($request->user());
         $store = DB::table('stores')->where('tenant_id', $user->tenant_id)->where('id', $storeId)->firstOrFail();
@@ -101,8 +102,12 @@ class CustomerController extends Controller
         $latest = (clone $orders)->orderByDesc('created_at')->orderByDesc('id')->first()
             ?? DB::table('orders')->where('tenant_id', $user->tenant_id)->where('store_id', $store->id)
                 ->whereIn('id', (clone $credits)->select('credit.order_id'))->latest('id')->firstOrFail();
-        $balance = (clone $credits)->where('orders.status', 'completed')->where('orders.payment_status', 'paid')
-            ->where('credit.expires_at', '>', now())->sum('credit.points');
+        $balance = $redemptions->available($store->id, $identity)->sum('remaining');
+        $redemptionValue = DB::table('customer_loyalty_rules')->where('store_id', $store->id)->whereNull('ends_at')->value('redeem_cents_per_point');
+        $usedCodes = DB::table('customer_loyalty_redemptions as redemption')->join('orders', 'orders.id', '=', 'redemption.order_id')
+            ->where('redemption.store_id', $store->id)->where('redemption.customer_key', $identity)
+            ->select('redemption.order_id', 'redemption.points', 'redemption.discount_cents', 'orders.status')
+            ->orderByDesc('redemption.id')->paginate(15, pageName: 'redemptions_page')->appends(['customer' => $token]);
         $ledger = $credits->orderByDesc('credit.id')->paginate(15, pageName: 'loyalty_page')->appends(['customer' => $token]);
         $preferences = DB::table('customer_contact_preferences')->where('store_id', $store->id)->where('customer_key', $identity)->first();
         $phone = WhatsappNotifications::normalizePhone($latest->phone);
@@ -113,7 +118,7 @@ class CustomerController extends Controller
 
         $referralsEnabled = DB::table('store_referrals')->where('store_id', $store->id)->where('enabled', true)->exists();
 
-        return response()->view('customers.show', compact('store', 'latest', 'totals', 'history', 'referralsEnabled', 'balance', 'ledger', 'preferences', 'whatsappBlocked'))->header('Cache-Control', 'private, no-store');
+        return response()->view('customers.show', compact('store', 'latest', 'totals', 'history', 'referralsEnabled', 'balance', 'ledger', 'preferences', 'whatsappBlocked', 'redemptionValue', 'usedCodes'))->header('Cache-Control', 'private, no-store');
     }
 
     public function preferences(Request $request, int $storeId, Inventory $access, BusinessIntelligence $bi, CustomerLoyalty $loyalty): RedirectResponse
@@ -139,6 +144,18 @@ class CustomerController extends Controller
             ->with('success', 'Preferências de contato registradas.');
     }
 
+    public function issueRedemption(Request $request, int $storeId, Inventory $access, LoyaltyRedemptions $redemptions): RedirectResponse
+    {
+        $user = $access->member($request->user());
+        $store = DB::table('stores')->where('tenant_id', $user->tenant_id)->where('id', $storeId)->firstOrFail();
+        $data = $request->validate(['customer' => 'required|string|max:512', 'points' => 'required|integer|min:1|max:100000']);
+        $identity = $this->identity($data['customer'], (int) $user->tenant_id);
+        $code = $redemptions->issue($store, $identity, (int) $data['points']);
+
+        return redirect()->route('customers.show', ['storeId' => $store->id, 'customer' => $data['customer']])
+            ->with('loyalty_issued', ['customer' => $data['customer'], 'store_id' => $store->id, 'code' => $code]);
+    }
+
     public function loyalty(Request $request, int $storeId, Inventory $access): Response
     {
         $user = $access->member($request->user());
@@ -152,16 +169,18 @@ class CustomerController extends Controller
     public function saveLoyalty(Request $request, int $storeId, Inventory $access): RedirectResponse
     {
         $user = $access->member($request->user());
-        MoneyInput::normalize($request, ['spend' => 'cents_per_point']);
+        MoneyInput::normalize($request, ['spend' => 'cents_per_point', 'redeem_value' => 'redeem_cents_per_point']);
         $data = $request->validate(['enabled' => 'required|boolean', 'cents_per_point' => 'required_if:enabled,1|nullable|integer|min:100|max:100000',
-            'valid_days' => 'required_if:enabled,1|nullable|integer|min:1|max:730']);
+            'valid_days' => 'required_if:enabled,1|nullable|integer|min:1|max:730',
+            'redeem_cents_per_point' => 'nullable|integer|min:0|max:100000']);
         DB::transaction(function () use ($user, $storeId, $data): void {
             DB::table('stores')->where('tenant_id', $user->tenant_id)->where('id', $storeId)->lockForUpdate()->firstOrFail();
             $now = now();
             DB::table('customer_loyalty_rules')->where('store_id', $storeId)->whereNull('ends_at')->update(['ends_at' => $now]);
             if ($data['enabled']) {
                 DB::table('customer_loyalty_rules')->insert(['store_id' => $storeId, 'starts_at' => $now,
-                    'cents_per_point' => $data['cents_per_point'], 'valid_days' => $data['valid_days']]);
+                    'cents_per_point' => $data['cents_per_point'], 'valid_days' => $data['valid_days'],
+                    'redeem_cents_per_point' => $data['redeem_cents_per_point'] ?? 0]);
             }
             Audit::record('crm.loyalty_rule_saved', ['store_id' => $storeId] + $data, $user->tenant_id);
         });

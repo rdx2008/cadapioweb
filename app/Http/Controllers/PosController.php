@@ -9,6 +9,7 @@ use App\Services\DeliveryCoverage;
 use App\Services\DiningRoom;
 use App\Services\DispatchService;
 use App\Services\FareCalculator;
+use App\Services\LoyaltyRedemptions;
 use App\Services\MenuCatalog;
 use App\Services\OnlinePayment;
 use App\Services\TenantState;
@@ -54,7 +55,7 @@ class PosController extends Controller
     private function restrictWaiterDraft(Request $request, array $data): void
     {
         if ($this->waiter($request)) {
-            abort_unless(! empty($data['dining_tab_id']) && ($data['mode'] ?? null) === 'dine_in' && ($data['received'] ?? null) === 'no' && empty($data['change_for_cents']) && in_array($data['payment_method'] ?? null, ['cash', 'pix', 'card'], true), 403, 'O garçom pode lançar somente consumo em uma comanda aberta, sem receber pagamentos.');
+            abort_unless(! empty($data['dining_tab_id']) && ($data['mode'] ?? null) === 'dine_in' && ($data['received'] ?? null) === 'no' && empty($data['change_for_cents']) && empty($data['loyalty_code']) && in_array($data['payment_method'] ?? null, ['cash', 'pix', 'card'], true), 403, 'O garçom pode lançar somente consumo em uma comanda aberta, sem receber pagamentos.');
         }
     }
 
@@ -134,6 +135,7 @@ class PosController extends Controller
             'dining_tab_id' => 'nullable|integer|min:1',
             'dining_person' => 'nullable|string|max:80',
             'preferred_driver_id' => 'nullable|integer|min:1',
+            'loyalty_code' => LoyaltyRedemptions::CODE_RULE,
             'address' => 'nullable|string|max:500', 'address_complement' => 'nullable|string|max:120', 'delivery_token' => 'nullable|string|max:5000',
             'address_fields' => 'nullable|array:street,number,neighborhood,city,state,postcode',
             'address_fields.street' => 'required_if:mode,delivery|string|max:120',
@@ -229,7 +231,12 @@ class PosController extends Controller
             }
             $request->validate(['review_hash' => 'required|string|size:64']);
             abort_unless(hash_equals(hash('sha256', json_encode($draft, JSON_THROW_ON_ERROR)), $request->input('review_hash')), 409, 'A revisão mudou. Abra a revisão atual antes de confirmar.');
-            $quote = $calculator->calculate($store, $draft['data'], true);
+            try {
+                $quote = $calculator->calculate($store, $draft['data'], true);
+            } catch (ValidationException $exception) {
+                $request->session()->flashInput($draft['data']);
+                throw $exception->redirectTo(route('pos.sale', ['id' => $id, 'tab' => $draft['data']['dining_tab_id'] ?? null]));
+            }
             $this->preferred($store, $draft['data']['preferred_driver_id'] ?? null);
             if (! hash_equals($calculator->fingerprint($draft['quote']), $calculator->fingerprint($quote))) {
                 $request->session()->flashInput($draft['data']);
@@ -248,8 +255,10 @@ class PosController extends Controller
                 'status' => 'accepted', 'accepted_at' => now(), 'payment_status' => $draft['data']['received'] === 'yes' ? 'paid' : 'pending',
                 'payment_method' => $quote['payment_method'], 'change_for_cents' => $quote['change_for_cents'],
                 'subtotal_cents' => $quote['subtotal_cents'], 'fee_cents' => $quote['fee_cents'], 'total_cents' => $quote['total_cents'],
+                'discount_cents' => $quote['discount_cents'],
                 'created_at' => now(), 'updated_at' => now(),
             ]);
+            app(LoyaltyRedemptions::class)->redeem($quote, $orderId);
             foreach ($quote['items'] as $item) {
                 $item['options'] = json_encode($item['options'], JSON_THROW_ON_ERROR);
                 DB::table('order_items')->insert($item + ['order_id' => $orderId]);

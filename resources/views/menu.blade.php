@@ -17,13 +17,19 @@
 @include('partials.menu-products')
 @if($store->scheduling_enabled)<section class="card"><h2>Quando deseja receber?</h2><label>Horário de entrega ou retirada<select name="scheduled_for">@if($isOpen)<option value="">O quanto antes</option>@else<option value="" disabled @selected(!old('scheduled_for'))>Escolha um horário disponível</option>@endif
 @foreach($scheduleSlots as $value=>$label)<option value="{{ $value }}" @selected(old('scheduled_for')===$value)>{{ $label }}</option>@endforeach</select></label><p class="muted">Horário desejado, sujeito ao aceite da loja. Fuso {{ $store->timezone }}. @if(!$scheduleSlots)Sem horários disponíveis para agendamento.@endif</p></section>@endif
-<section class="menu-checkout card" id="checkout"><span class="menu-kicker">QUASE NA SUA MESA</span><h2>Vamos finalizar?</h2><div class="fields"><label>Seu nome<input name="customer_name" value="{{ old('customer_name') }}" required maxlength="120" autocomplete="name"></label><label>Telefone<input name="phone" value="{{ old('phone') }}" required minlength="8" maxlength="25" autocomplete="tel"></label>@if(app(App\Services\WhatsappNotifications::class)->acceptsOptIn($store->id))<label class="option-choice full"><input type="checkbox" name="whatsapp_opt_in" value="1" @checked(session()->hasOldInput()?old('whatsapp_opt_in'):true)> Quero receber avisos deste pedido pelo WhatsApp (pedido recebido, aceito, pronto ou saiu para entrega, e cancelamento). Usamos o telefone acima somente para isso.</label>@endif<label>Como você prefere?<select name="mode" data-mode><option value="pickup" @selected(old('mode')!=='delivery')>Retirar na loja · sem frete</option>@if($hasDelivery)<option value="delivery" @selected(old('mode')==='delivery')>Receber no meu endereço</option>@endif</select></label>
+<section class="menu-checkout card" id="checkout"><span class="menu-kicker">QUASE NA SUA MESA</span><h2>Vamos finalizar?</h2><div class="fields"><label>Seu nome<input name="customer_name" value="{{ old('customer_name') }}" required maxlength="120" autocomplete="name"></label><label>Telefone<input name="phone" value="{{ old('phone') }}" required minlength="8" maxlength="25" autocomplete="tel"></label>@if(app(App\Services\WhatsappNotifications::class)->acceptsOptIn($store->id))<label class="option-choice full"><input type="checkbox" name="whatsapp_opt_in" value="1" @checked(session()->hasOldInput()?old('whatsapp_opt_in'):true)> Quero receber avisos deste pedido pelo WhatsApp (pedido recebido, aceito, pronto ou saiu para entrega, e cancelamento). </label>@endif<label>Como você prefere?<select name="mode" data-mode><option value="pickup" @selected(old('mode')!=='delivery')>Retirar na loja · sem frete</option>@if($hasDelivery)<option value="delivery" @selected(old('mode')==='delivery')>Receber no meu endereço</option>@endif</select></label>
 
 @include('partials.delivery-address')
 <label>Cupom de desconto (opcional)
     <input name="coupon_code" maxlength="24" autocomplete="off" value="{{ is_string(old('coupon_code')) ? old('coupon_code') : '' }}">
     <small>O desconto é calculado na revisão do pedido.</small>
 </label>
+@if(old('loyalty_code') || app(\App\Services\LoyaltyRedemptions::class)->offered($store))
+    <label>Código de fidelidade (opcional)
+        <input name="loyalty_code" maxlength="25" autocomplete="off" spellcheck="false" value="{{ is_string(old('loyalty_code')) ? old('loyalty_code') : '' }}">
+        <small>Use o código da loja e o telefone cadastrado. Valide o desconto na revisão do pedido.</small>
+    </label>
+@endif
 @if($referralsEnabled ?? false)
     <label>Código de indicação (opcional)
         <input name="referral_code" value="{{ is_string(old('referral_code', $referralCode)) ? old('referral_code', $referralCode) : '' }}" maxlength="24" autocomplete="off">

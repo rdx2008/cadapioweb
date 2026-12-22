@@ -115,9 +115,10 @@ class CheckoutQuote
             throw ValidationException::withMessages(['coupon_code' => 'Promoções de produtos não acumulam com cupons. Remova o cupom ou os produtos promocionais.']);
         }
         $coupon = app(Coupons::class)->quote($store, $pointOfSale ? null : ($draft['coupon_code'] ?? null), $draft['phone'] ?? null, $subtotal, $fee);
-        $total = $subtotal + $fee - $coupon['discount_cents'];
+        $discount = app(LoyaltyRedemptions::class)->quote($store, $draft, $subtotal, $fee, $hasPromotion) + $coupon;
+        $total = $subtotal + $fee - $discount['discount_cents'];
 
-        return $schedule + app(CheckoutPayment::class)->quote($store, $draft, $total) + $coupon + ['inventory_plan' => app(OrderInventory::class)->snapshot($store, $stockLines), 'items' => $lines, 'subtotal_cents' => $subtotal, 'fee_cents' => $fee, 'total_cents' => $total, 'delivery_zone_name' => $zoneName, 'delivery_address' => $deliveryAddress];
+        return $schedule + app(CheckoutPayment::class)->quote($store, $draft, $total) + $discount + ['inventory_plan' => app(OrderInventory::class)->snapshot($store, $stockLines), 'items' => $lines, 'subtotal_cents' => $subtotal, 'fee_cents' => $fee, 'total_cents' => $total, 'delivery_zone_name' => $zoneName, 'delivery_address' => $deliveryAddress];
     }
 
     public function fingerprint(array $quote): string

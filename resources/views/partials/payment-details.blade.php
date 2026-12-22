@@ -1,6 +1,6 @@
 @php($paymentMethod=$payment->payment_method??'cash')
 @if(($payment->discount_cents ?? 0) > 0 && !($hideCoupon ?? false))
-    <p>Cupom {{ $payment->coupon_code }} · desconto de R$ {{ number_format($payment->discount_cents/100, 2, ',', '.') }}</p>
+    <p>{{ !empty($payment->coupon_code) ? 'Cupom '.$payment->coupon_code : 'Fidelidade' }} · desconto de R$ {{ number_format($payment->discount_cents/100, 2, ',', '.') }}</p>
 @endif
 <p><strong>Pagamento:</strong> {{ (App\Services\CheckoutPayment::LABELS+App\Services\OnlinePayment::LABELS)[$paymentMethod]??$paymentMethod }}
 @if(($payment->payment_status??'pending')==='paid')<br>Recebimento registrado pela loja/entrega.@endif

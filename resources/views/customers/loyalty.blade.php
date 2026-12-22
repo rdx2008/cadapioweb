@@ -17,6 +17,10 @@
         <label>Validade dos pontos em dias
             <input type="number" name="valid_days" min="1" max="730" value="{{ old('valid_days', $rule?->valid_days ?? 180) }}">
         </label>
+        <label>Desconto por ponto resgatado (R$)
+            <input name="redeem_value" inputmode="decimal" value="{{ old('redeem_value', number_format(($rule?->redeem_cents_per_point ?? 0) / 100, 2, ',', '')) }}">
+            <small>Com R$ 0,00, a loja mantém o acúmulo de pontos e pausa a emissão de códigos.</small>
+        </label>
         <p class="muted full">Pedidos do cardápio e do PDV feitos durante a vigência da regra geram pontos quando estiverem pagos e concluídos. O cálculo usa o valor dos produtos após descontos e arredonda para baixo. A validade começa quando os pontos são registrados.</p>
         <button>Salvar regra</button>
     </form>

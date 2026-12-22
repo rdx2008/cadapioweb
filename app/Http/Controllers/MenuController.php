@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\CheckoutQuote;
 use App\Services\DeliveryConfirmation;
 use App\Services\DeliveryCoverage;
+use App\Services\LoyaltyRedemptions;
 use App\Services\MenuCatalog;
 use App\Services\OnlinePayment;
 use App\Services\OrderFeedback;
@@ -98,6 +99,7 @@ class MenuController extends Controller
             'idempotency_key' => 'required|uuid',
             'referral_code' => 'nullable|string|alpha_num:ascii|size:24',
             'coupon_code' => 'nullable|string|max:24|alpha_dash:ascii',
+            'loyalty_code' => LoyaltyRedemptions::CODE_RULE,
         ]);
         $existing = DB::table('orders')->where('store_id', $store->id)->where('idempotency_key', $data['idempotency_key'])->first();
         if ($existing) {
@@ -199,6 +201,7 @@ class MenuController extends Controller
                     'coupon_customer_hash' => $quote['coupon_customer_hash'], 'discount_cents' => $quote['discount_cents'],
                     'whatsapp_opt_in' => ! empty($draft['data']['whatsapp_opt_in']), 'whatsapp_opt_in_at' => ! empty($draft['data']['whatsapp_opt_in']) ? now() : null,
                 ]);
+                app(LoyaltyRedemptions::class)->redeem($quote, $id);
                 foreach ($quote['items'] as $item) {
                     $item['options'] = json_encode($item['options'], JSON_THROW_ON_ERROR);
                     DB::table('order_items')->insert($item + ['order_id' => $id]);

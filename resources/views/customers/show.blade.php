@@ -48,6 +48,28 @@
     <section class="card">
         <h2>Extrato de fidelidade</h2>
         <p><strong>{{ $balance }}</strong> ponto(s) válidos</p>
+        @php
+            $issued = session('loyalty_issued');
+        @endphp
+        @if($issued && $issued['customer'] === request('customer') && $issued['store_id'] === $store->id)
+            <div class="notice">
+                <strong>Código de uso único</strong><br>
+                <code>{{ $issued['code'] }}</code>
+                <p>Compartilhe com o cliente em particular. O código vale por 24 horas e exige o telefone cadastrado.</p>
+            </div>
+        @endif
+        @if($redemptionValue > 0 && $balance > 0)
+            <form class="fields" method="post" action="{{ route('customers.loyalty.issue', $store->id) }}">
+                @csrf
+                <input type="hidden" name="customer" value="{{ request('customer') }}">
+                <label>Pontos que o cliente deseja usar
+                    <input type="number" name="points" min="1" max="{{ min($balance,100000) }}" value="{{ old('points') }}" required>
+                    <small>Desconto de R$ {{ number_format($redemptionValue/100,2,',','.') }} por ponto. O saldo é conferido na confirmação do pedido.</small>
+                </label>
+                <button>Gerar código de resgate</button>
+            </form>
+        @endif
+        <h3>Créditos</h3>
         @forelse($ledger as $credit)
             @php
                 $expiry = Illuminate\Support\Carbon::parse($credit->expires_at, 'UTC');
@@ -61,6 +83,15 @@
             <p class="muted">Nenhum crédito registrado para este cliente.</p>
         @endforelse
         {{ $ledger->links() }}
+        <h3>Resgates</h3>
+        @forelse($usedCodes as $redemption)
+            <p><a href="{{ url('/orders/'.$redemption->order_id) }}">Pedido #{{ $redemption->order_id }}</a>
+                · {{ $redemption->points }} ponto(s) · R$ {{ number_format($redemption->discount_cents/100,2,',','.') }} de desconto
+                @if($redemption->status === 'cancelled') · Cancelado @endif</p>
+        @empty
+            <p class="muted">Nenhum resgate registrado.</p>
+        @endforelse
+        {{ $usedCodes->links() }}
     </section>
     <section class="card">
         <h2>Pedidos concluídos e pagos</h2>
