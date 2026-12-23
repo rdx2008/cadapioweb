@@ -15,7 +15,7 @@ class InventoryPurchaseController extends Controller
     public function index(Request $request, Inventory $inventory): Response
     {
         $user = $inventory->member($request->user());
-        $data = $request->validate(['store_id' => 'nullable|integer|min:1', 'status' => 'nullable|in:draft,received,cancelled', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d', 'page' => 'nullable|integer|min:1|max:100000']);
+        $data = $request->validate(['store_id' => 'nullable|integer|min:1', 'status' => 'nullable|in:draft,partial,received,cancelled', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d', 'page' => 'nullable|integer|min:1|max:100000']);
         if (! empty($data['from']) && ! empty($data['to']) && $data['to'] < $data['from']) {
             throw ValidationException::withMessages(['to' => 'A data final deve ser posterior ou igual ao início.']);
         }
@@ -62,7 +62,7 @@ class InventoryPurchaseController extends Controller
         $user = $inventory->member($request->user());
         $purchase = DB::table('inventory_purchases')->where('tenant_id', $user->tenant_id)->where('id', $id)->firstOrFail();
         $store = DB::table('stores')->where('tenant_id', $user->tenant_id)->where('id', $purchase->store_id)->firstOrFail();
-        $lines = DB::table('inventory_purchase_lines')->where('purchase_id', $id)->orderBy('id')->get();
+        $lines = $service->receiptLines($id);
         $events = DB::table('inventory_purchase_events')->join('users', 'users.id', '=', 'inventory_purchase_events.user_id')->where('purchase_id', $id)->select('inventory_purchase_events.*', 'users.name as operator_name')->orderByDesc('inventory_purchase_events.id')->paginate(10)->withQueryString();
 
         $financialAccount = DB::table('financial_accounts')->where('tenant_id', $user->tenant_id)->where('purchase_id', $id)->first();
@@ -72,13 +72,17 @@ class InventoryPurchaseController extends Controller
 
     public function receive(Request $request, int $id, Inventory $inventory, InventoryPurchases $purchases): RedirectResponse
     {
-        $data = $request->validate(['review_hash' => 'required|string|size:64', 'request_key' => 'required|uuid', 'confirmed' => 'accepted']);
-        DB::transaction(function () use ($request, $inventory, $purchases, $id, $data): void {
+        $data = $request->validate(['review_hash' => 'required|string|size:64', 'request_key' => 'required|uuid', 'confirmed' => 'accepted',
+            'receipt_mode' => 'nullable|in:partial', 'quantities' => 'required_if:receipt_mode,partial|nullable|array|max:50', 'quantities.*' => 'nullable|string|max:15']);
+        $status = DB::transaction(function () use ($request, $inventory, $purchases, $id, $data): string {
             $user = $inventory->member($request->user(), true);
-            $purchases->receive($user, $id, $data['request_key'], $data['review_hash']);
+
+            return $purchases->receive($user, $id, $data['request_key'], $data['review_hash'], $data['quantities'] ?? null);
         }, 3);
 
-        return redirect()->route('purchases.show', $id)->with('success', 'Recebimento integral registrado no estoque e nos custos. Nenhum pagamento foi lançado no caixa.');
+        return redirect()->route('purchases.show', $id)->with('success', $status === 'received'
+            ? 'Compra recebida por completo. Estoque e custos atualizados.'
+            : 'Entrega registrada no estoque. O restante continua pendente.');
     }
 
     public function cancel(Request $request, int $id, Inventory $inventory, InventoryPurchases $purchases): RedirectResponse

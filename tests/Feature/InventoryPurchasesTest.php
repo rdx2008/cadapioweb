@@ -72,6 +72,42 @@ class InventoryPurchasesTest extends TestCase
         $this->post('/inventory/purchases/'.$id, array_replace($draft, ['revision' => 2, 'request_key' => (string) Str::uuid()]))->assertConflict();
     }
 
+    public function test_partial_receipts_keep_the_remaining_balance_and_allocate_the_exact_line_value(): void
+    {
+        $f = $this->fixture();
+        $this->post('/inventory/purchases', $this->draft($f))->assertSessionHasNoErrors();
+        $id = DB::table('inventory_purchases')->value('id');
+        [$flour, $milk] = DB::table('inventory_purchase_lines')->where('purchase_id', $id)->orderBy('id')->pluck('id')->all();
+
+        $partial = $this->receive($id) + ['receipt_mode' => 'partial', 'quantities' => [$flour => '0,333', $milk => '']];
+        $this->post(route('purchases.receive', $id), $partial)->assertSessionHasNoErrors();
+        $this->post(route('purchases.receive', $id), $partial)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('inventory_purchases', ['id' => $id, 'status' => 'partial', 'revision' => 2, 'received_at' => null]);
+        $this->assertDatabaseHas('inventory_movements', ['purchase_line_id' => $flour, 'quantity' => 333, 'value_cents' => 259]);
+        $this->assertDatabaseHas('inventory_items', ['id' => $f['items'][1], 'balance' => 0]);
+        $this->assertDatabaseCount('inventory_movements', 1);
+
+        $this->get(route('purchases.show', $id))->assertOk()->assertSee('Recebida parcialmente')->assertSee('Entrega parcial')
+            ->assertSee('1,667')->assertSee('2,59')->assertDontSee('Gerar conta a pagar');
+        $this->get(route('purchases.index', ['store_id' => $f['store'], 'status' => 'partial']))->assertOk()->assertSee('NF 123');
+        $this->get(route('purchases.edit', $id))->assertConflict();
+
+        $this->post(route('purchases.receive', $id), array_replace($partial, ['quantities' => [$flour => '0,500']]))->assertConflict();
+        $this->post(route('purchases.receive', $id), array_replace($partial, ['request_key' => (string) Str::uuid()]))->assertConflict();
+        $this->post(route('purchases.receive', $id), $this->receive($id) + ['quantities' => [$flour => '1,668']])->assertSessionHasErrors('quantities');
+        $this->post(route('purchases.receive', $id), $this->receive($id) + ['quantities' => [999999 => '1']])->assertSessionHasErrors('quantities');
+        $this->assertDatabaseCount('inventory_movements', 1);
+
+        $this->post(route('purchases.receive', $id), $this->receive($id))->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('inventory_purchases', ['id' => $id, 'status' => 'received', 'revision' => 3]);
+        $this->assertDatabaseHas('inventory_movements', ['purchase_line_id' => $flour, 'quantity' => 1667, 'value_cents' => 1297]);
+        $this->assertDatabaseHas('inventory_items', ['id' => $f['items'][0], 'balance' => 2000, 'stock_value_cents' => 1556]);
+        $this->assertDatabaseHas('inventory_items', ['id' => $f['items'][1], 'balance' => 1000, 'stock_value_cents' => 445]);
+        $this->assertDatabaseCount('inventory_movements', 3);
+        $this->assertDatabaseCount('cash_entries', 0);
+        $this->get(route('purchases.show', $id))->assertOk()->assertSee('Gerar conta a pagar');
+    }
+
     public function test_draft_edit_requires_current_revision_and_receipt_requires_current_review(): void
     {
         $f = $this->fixture();
@@ -153,11 +189,11 @@ class InventoryPurchasesTest extends TestCase
         $this->post('/inventory/purchases', array_replace($draft, ['discount' => '19']))->assertSessionHasErrors('discount');
         $bad = $draft;
         $bad['lines'][1]['item_id'] = $bad['lines'][0]['item_id'];
-        $this->post('/inventory/purchases',$bad)->assertSessionHasErrors();
+        $this->post('/inventory/purchases', $bad)->assertSessionHasErrors();
         $bad = $draft;
         $bad['lines'][0]['quantity'] = '0';
-        $this->post('/inventory/purchases',$bad)->assertSessionHasErrors();
-        $this->assertDatabaseCount('inventory_purchases',0);
-        $this->assertDatabaseCount('inventory_movements',0);
+        $this->post('/inventory/purchases', $bad)->assertSessionHasErrors();
+        $this->assertDatabaseCount('inventory_purchases', 0);
+        $this->assertDatabaseCount('inventory_movements', 0);
     }
 }

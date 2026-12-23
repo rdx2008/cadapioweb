@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\Audit;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -89,11 +90,11 @@ class InventoryPurchases
         return $event->purchase_id;
     }
 
-    private function event(int $id, object $user, string $action, string $key, string $hash): void
+    private function event(int $id, object $user, string $action, string $key, string $hash, ?array $receipt = null): void
     {
         $purchase = DB::table('inventory_purchases')->find($id);
         $lines = DB::table('inventory_purchase_lines')->where('purchase_id', $id)->orderBy('id')->get();
-        DB::table('inventory_purchase_events')->insert(['purchase_id' => $id, 'user_id' => $user->id, 'action' => $action, 'snapshot' => json_encode(['purchase' => $purchase, 'lines' => $lines], JSON_THROW_ON_ERROR), 'request_key' => $key, 'request_hash' => $hash, 'created_at' => now()]);
+        DB::table('inventory_purchase_events')->insert(['purchase_id' => $id, 'user_id' => $user->id, 'action' => $action, 'snapshot' => json_encode(['purchase' => $purchase, 'lines' => $lines, 'receipt' => $receipt], JSON_THROW_ON_ERROR), 'request_key' => $key, 'request_hash' => $hash, 'created_at' => now()]);
         Audit::record('inventory.purchase_'.$action, ['purchase_id' => $id, 'revision' => $purchase->revision, 'total_cents' => $purchase->total_cents], $user->tenant_id);
     }
 
@@ -141,26 +142,89 @@ class InventoryPurchases
             $purchase->reference, $purchase->purchased_on, $purchase->notes, $purchase->total_cents, $purchase->revision, collect($lines)->map(fn ($line) => [$line->id, $line->item_id, $line->item_name, $line->unit, $line->quantity, $line->unit_price_cents, $line->subtotal_cents, $line->freight_cents, $line->discount_cents, $line->total_cents])->all()], JSON_THROW_ON_ERROR));
     }
 
-    public function receive(object $user, int $id, string $key, string $review): void
+    public function receiptLines(int $purchaseId): Collection
     {
-        $hash = hash('sha256', $id.':'.$review);
+        $lines = DB::table('inventory_purchase_lines')->where('purchase_id', $purchaseId)->orderBy('id')->get();
+        $received = DB::table('inventory_movements')->whereIn('purchase_line_id', $lines->pluck('id'))->where('kind', 'in')
+            ->groupBy('purchase_line_id')->selectRaw('purchase_line_id, SUM(quantity) AS quantity_received, SUM(value_cents) AS value_received_cents')
+            ->get()->keyBy('purchase_line_id');
+
+        return $lines->each(function (object $line) use ($received): void {
+            $movement = $received->get($line->id);
+            $line->quantity_received = (int) ($movement->quantity_received ?? 0);
+            $line->value_received_cents = (int) ($movement->value_received_cents ?? 0);
+            $line->quantity_pending = (int) $line->quantity - $line->quantity_received;
+        });
+    }
+
+    public function receive(object $user, int $id, string $key, string $review, ?array $quantities = null): string
+    {
+        $inventory = app(Inventory::class);
+        $entered = $quantities === null ? null : $this->normalizeReceipt($inventory, $quantities);
+        $hash = $entered === null ? hash('sha256', $id.':'.$review)
+            : hash('sha256', json_encode([$id, $review, $entered], JSON_THROW_ON_ERROR));
         if ($this->replay($key, $hash, 'received', $user, $id)) {
-            return;
+            return DB::table('inventory_purchases')->where('id', $id)->value('status');
         }
         $purchase = DB::table('inventory_purchases')->where('tenant_id', $user->tenant_id)->where('id', $id)->lockForUpdate()->firstOrFail();
-        abort_unless($purchase->status === 'draft', 409, 'Esta compra já foi recebida ou cancelada.');
-        $lines = DB::table('inventory_purchase_lines')->where('purchase_id', $id)->orderBy('id')->get();
-        abort_unless(hash_equals($this->reviewHash($purchase, $lines), $review), 409, 'A compra mudou. Confira os itens e valores atuais antes de receber.');
-        $items = DB::table('inventory_items')->where('tenant_id', $user->tenant_id)->where('store_id', $purchase->store_id)->whereIn('id', $lines->pluck('item_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-        foreach ($lines as $line) {
+        abort_unless(in_array($purchase->status, ['draft', 'partial'], true), 409, 'Esta compra já foi recebida ou cancelada.');
+        $lines = $this->receiptLines($id)->keyBy('id');
+        abort_unless(hash_equals($this->reviewHash($purchase, $lines->values()), $review), 409, 'A compra mudou. Confira o saldo atual antes de receber.');
+
+        $amounts = $entered ?? $lines->pluck('quantity_pending', 'id')->filter(fn (int $pending): bool => $pending > 0)->all();
+        if ($amounts === []) {
+            throw ValidationException::withMessages(['quantities' => 'Informe a quantidade recebida de pelo menos um insumo.']);
+        }
+        foreach ($amounts as $lineId => $quantity) {
+            $line = $lines->get($lineId);
+            if (! $line || $quantity > $line->quantity_pending) {
+                throw ValidationException::withMessages(['quantities' => 'Use apenas os insumos desta compra e respeite o saldo pendente de cada linha.']);
+            }
+        }
+
+        $selected = $lines->only(array_keys($amounts));
+        $items = DB::table('inventory_items')->where('tenant_id', $user->tenant_id)->where('store_id', $purchase->store_id)
+            ->whereIn('id', $selected->pluck('item_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $receipt = [];
+        foreach ($selected as $line) {
             $item = $items->get($line->item_id);
             if (! $item || ! $item->active || $item->unit !== $line->unit) {
-                throw ValidationException::withMessages(['purchase' => 'Confira os insumos: todos precisam estar ativos e na unidade original da compra.']);
+                throw ValidationException::withMessages(['purchase' => 'Os insumos recebidos precisam estar ativos e na unidade original da compra.']);
             }
-            app(Inventory::class)->move($item, $user, 'in', $line->quantity, 'Recebimento da compra #'.$id, (string) Str::uuid(), purchaseLineId: $line->id, entryValue: $line->total_cents);
+            $quantity = $amounts[$line->id];
+            $newQuantity = $line->quantity_received + $quantity;
+            $cumulativeValue = intdiv($line->total_cents * $newQuantity, $line->quantity);
+            $value = $cumulativeValue - $line->value_received_cents;
+            $inventory->move($item, $user, 'in', $quantity, 'Recebimento da compra #'.$id, (string) Str::uuid(), purchaseLineId: $line->id, entryValue: $value);
+            $receipt[] = ['line_id' => $line->id, 'item_name' => $line->item_name, 'unit' => $line->unit, 'quantity' => $quantity, 'value_cents' => $value];
         }
-        DB::table('inventory_purchases')->where('id', $id)->update(['status' => 'received', 'received_by' => $user->id, 'received_at' => now(), 'revision' => $purchase->revision + 1, 'updated_at' => now()]);
-        $this->event($id, $user, 'received', $key, $hash);
+
+        $completed = $lines->every(fn (object $line): bool => ($amounts[$line->id] ?? 0) === $line->quantity_pending);
+        $status = $completed ? 'received' : 'partial';
+        DB::table('inventory_purchases')->where('id', $id)->update([
+            'status' => $status, 'received_by' => $completed ? $user->id : null,
+            'received_at' => $completed ? now() : null, 'revision' => $purchase->revision + 1, 'updated_at' => now(),
+        ]);
+        $this->event($id, $user, 'received', $key, $hash, $receipt);
+
+        return $status;
+    }
+
+    private function normalizeReceipt(Inventory $inventory, array $quantities): array
+    {
+        $normalized = [];
+        foreach ($quantities as $lineId => $value) {
+            if (! is_int($lineId) || $lineId < 1) {
+                throw ValidationException::withMessages(['quantities' => 'Confira os itens desta compra.']);
+            }
+            $quantity = $value === null || trim($value) === '' ? 0 : $inventory->quantity($value, 'quantities.'.$lineId);
+            if ($quantity > 0) {
+                $normalized[$lineId] = $quantity;
+            }
+        }
+        ksort($normalized);
+
+        return $normalized;
     }
 
     public function cancel(object $user, int $id, int $revision, string $reason, string $key): void
