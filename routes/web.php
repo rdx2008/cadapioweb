@@ -28,6 +28,7 @@ use App\Http\Controllers\InventoryCostController;
 use App\Http\Controllers\InventoryCountController;
 use App\Http\Controllers\InventoryPurchaseController;
 use App\Http\Controllers\InventorySupplierController;
+use App\Http\Controllers\InventoryTransferController;
 use App\Http\Controllers\KitchenController;
 use App\Http\Controllers\KitchenPrinterController;
 use App\Http\Controllers\MenuController;
@@ -123,6 +124,10 @@ Route::middleware(['auth', RequireActiveSubscription::class])->group(function ()
     Route::get('/products/{id}/recipe', [ProductRecipeController::class, 'edit'])->whereNumber('id')->name('recipes.edit');
     Route::post('/products/{id}/recipe', [ProductRecipeController::class, 'save'])->whereNumber('id')->middleware('throttle:30,1,recipe-save:')->name('recipes.save');
     Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
+    Route::get('/inventory/transfers', [InventoryTransferController::class, 'index'])->name('transfers.index');
+    Route::get('/inventory/transfers/create', [InventoryTransferController::class, 'create'])->name('transfers.create');
+    Route::post('/inventory/transfers', [InventoryTransferController::class, 'save'])->middleware('throttle:30,1,inventory-transfers:')->name('transfers.save');
+    Route::get('/inventory/transfers/{id}', [InventoryTransferController::class, 'show'])->whereNumber('id')->name('transfers.show');
     Route::get('/inventory/counts', [InventoryCountController::class, 'index'])->name('inventory.counts.index');
     Route::post('/inventory/counts', [InventoryCountController::class, 'start'])->middleware('throttle:20,1,inventory-count-start:')->name('inventory.counts.start');
     Route::get('/inventory/counts/{id}', [InventoryCountController::class, 'show'])->whereNumber('id')->name('inventory.counts.show');
