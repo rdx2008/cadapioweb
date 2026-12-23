@@ -13,6 +13,15 @@ document.querySelectorAll('[data-purchase-form]').forEach(form => {
 document.querySelectorAll('[data-stock-movement]').forEach(form => {
     const select = form.querySelector('[name="kind"]');
     const input = form.querySelector('[name="entry_value"]');
-    const update = () => { input.disabled = select.value !== 'in'; input.closest('label').hidden = input.disabled; };
+    const loss = form.querySelector('[name="loss_type"]');
+    const update = () => {
+        input.disabled = select.value !== 'in';
+        input.closest('label').hidden = input.disabled;
+        if (loss) {
+            loss.disabled = select.value !== 'loss';
+            loss.required = !loss.disabled;
+            loss.closest('label').hidden = loss.disabled;
+        }
+    };
     select.addEventListener('change', update); update();
 });

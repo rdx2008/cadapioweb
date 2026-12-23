@@ -9,6 +9,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class InventoryController extends Controller
@@ -75,8 +76,10 @@ class InventoryController extends Controller
 
     public function move(Request $request, int $id, Inventory $inventory): RedirectResponse
     {
-        $data = $request->validate(['kind' => 'required|in:in,out', 'quantity' => 'required|string|max:15', 'entry_value' => 'nullable|string|max:16', 'reason' => 'required|string|max:500', 'request_key' => 'required|uuid', 'confirmed' => 'accepted']);
-        abort_if($data['kind'] === 'out' && isset($data['entry_value']), 422, 'Saídas utilizam o custo médio do estoque.');
+        $data = $request->validate(['kind' => 'required|in:in,out,loss', 'quantity' => 'required|string|max:15',
+            'entry_value' => 'nullable|string|max:16', 'reason' => 'required|string|max:500', 'request_key' => 'required|uuid', 'confirmed' => 'accepted',
+            'loss_type' => ['nullable', 'required_if:kind,loss', 'prohibited_unless:kind,loss', Rule::in(array_keys(Inventory::LOSS_TYPES))]]);
+        abort_if($data['kind'] !== 'in' && isset($data['entry_value']), 422, 'Saídas utilizam o custo médio do estoque.');
         $entryValue = isset($data['entry_value']) ? InventoryCosts::money($data['entry_value'], 'entry_value') : null;
         $quantity = $inventory->quantity($data['quantity']);
         $reason = trim($data['reason']);
@@ -84,7 +87,8 @@ class InventoryController extends Controller
         $storeId = DB::transaction(function () use ($request, $inventory, $id, $data, $quantity, $reason, $entryValue): int {
             $user = $inventory->member($request->user(), true);
             $item = DB::table('inventory_items')->where('tenant_id', $user->tenant_id)->where('id', $id)->lockForUpdate()->firstOrFail();
-            $inventory->move($item, $user, $data['kind'], $quantity, $reason, $data['request_key'], entryValue: $entryValue);
+            $kind = $data['kind'] === 'loss' ? 'out' : $data['kind'];
+            $inventory->move($item, $user, $kind, $quantity, $reason, $data['request_key'], entryValue: $entryValue, lossType: $data['loss_type'] ?? null);
 
             return $item->store_id;
         }, 3);
