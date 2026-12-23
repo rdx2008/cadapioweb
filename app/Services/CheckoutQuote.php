@@ -10,7 +10,7 @@ class CheckoutQuote
 {
     public function __construct(private StoreAvailability $availability) {}
 
-    public function calculate(object $store, array $draft, bool $pointOfSale = false): array
+    public function calculate(object $store, array $draft, bool $pointOfSale = false, bool $lockStock = false): array
     {
         $this->require(app(TenantState::class)->active($store->tenant_id), 'Esta empresa não está recebendo novos pedidos.');
         $schedule = $pointOfSale ? ['scheduled_at' => null, 'prepare_at' => null, 'scheduled_timezone' => null] : app(OrderScheduling::class)->quote($store, $draft['scheduled_for'] ?? null);
@@ -118,7 +118,13 @@ class CheckoutQuote
         $discount = app(LoyaltyRedemptions::class)->quote($store, $draft, $subtotal, $fee, $hasPromotion) + $coupon;
         $total = $subtotal + $fee - $discount['discount_cents'];
 
-        return $schedule + app(CheckoutPayment::class)->quote($store, $draft, $total) + $discount + ['inventory_plan' => app(OrderInventory::class)->snapshot($store, $stockLines), 'items' => $lines, 'subtotal_cents' => $subtotal, 'fee_cents' => $fee, 'total_cents' => $total, 'delivery_zone_name' => $zoneName, 'delivery_address' => $deliveryAddress];
+        $stock = app(OrderInventory::class);
+        $plan = $stock->snapshot($store, $stockLines);
+        if (($store->inventory_reserve ?? false) && $plan !== null) {
+            $stock->checkReservable($store, $plan, $lockStock);
+        }
+
+        return $schedule + app(CheckoutPayment::class)->quote($store, $draft, $total) + $discount + ['inventory_plan' => $plan, 'items' => $lines, 'subtotal_cents' => $subtotal, 'fee_cents' => $fee, 'total_cents' => $total, 'delivery_zone_name' => $zoneName, 'delivery_address' => $deliveryAddress];
     }
 
     public function fingerprint(array $quote): string

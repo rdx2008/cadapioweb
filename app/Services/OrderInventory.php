@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\Audit;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -114,6 +115,47 @@ class OrderInventory
         return ['version' => 1, 'items' => $snapshot, 'recipes' => array_values($references)];
     }
 
+    public function reservedQuantities(int $storeId, array $itemIds, ?int $exceptOrderId = null): Collection
+    {
+        return DB::table('order_inventory_reservations as reservations')
+            ->join('orders', 'orders.id', '=', 'reservations.order_id')
+            ->where('orders.store_id', $storeId)
+            ->whereIn('orders.status', ['pending', 'accepted'])
+            ->whereNull('orders.inventory_consumed_at')
+            ->whereIn('reservations.item_id', $itemIds)
+            ->when($exceptOrderId !== null, fn ($query) => $query->where('reservations.order_id', '!=', $exceptOrderId))
+            ->groupBy('reservations.item_id')
+            ->selectRaw('reservations.item_id, SUM(reservations.quantity) as reserved')
+            ->pluck('reserved', 'item_id');
+    }
+
+    public function checkReservable(object $store, array $plan, bool $lock): void
+    {
+        $ids = array_column($plan['items'], 'item_id');
+        $items = DB::table('inventory_items')->where('tenant_id', $store->tenant_id)->where('store_id', $store->id)
+            ->where('active', true)->whereIn('id', $ids)->orderBy('id')
+            ->when($lock, fn ($query) => $query->lockForUpdate())->get()->keyBy('id');
+        $reserved = $this->reservedQuantities($store->id, $ids);
+        foreach ($plan['items'] as $line) {
+            $item = $items->get($line['item_id']);
+            if (! $item || $item->unit !== $line['unit'] || $item->balance - ($reserved[$item->id] ?? 0) < $line['quantity']) {
+                throw ValidationException::withMessages(['cart' => 'A quantidade escolhida de um ou mais itens está indisponível. Ajuste a quantidade ou escolha outra composição.']);
+            }
+        }
+    }
+
+    /** Record the reservation after the final stock check, in the same transaction. */
+    public function reserve(object $store, int $orderId, ?array $plan): void
+    {
+        if (! $store->inventory_reserve || empty($plan['items'])) {
+            return;
+        }
+
+        DB::table('order_inventory_reservations')->insert(array_map(fn (array $line): array => [
+            'order_id' => $orderId, 'item_id' => $line['item_id'], 'quantity' => $line['quantity'],
+        ], $plan['items']));
+    }
+
     public function consume(object $order, int $userId): void
     {
         $current = DB::table('orders')->where('tenant_id', $order->tenant_id)->where('id', $order->id)->lockForUpdate()->firstOrFail();
@@ -124,9 +166,10 @@ class OrderInventory
         abort_unless(($plan['version'] ?? null) === 1 && is_array($plan['items'] ?? null), 409, 'Composição de estoque inválida. Confira o pedido com o responsável.');
         $ids = array_column($plan['items'], 'item_id');
         $items = DB::table('inventory_items')->where('tenant_id', $current->tenant_id)->where('store_id', $current->store_id)->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $reserved = $this->reservedQuantities($current->store_id, $ids, $current->id);
         foreach ($plan['items'] as $line) {
             $item = $items->get($line['item_id']);
-            if (! $item || ! $item->active || $item->unit !== $line['unit'] || $item->balance < $line['quantity']) {
+            if (! $item || ! $item->active || $item->unit !== $line['unit'] || $item->balance - ($reserved[$item->id] ?? 0) < $line['quantity']) {
                 throw ValidationException::withMessages(['stock' => 'Não foi possível iniciar o preparo: confira saldo, unidade e situação do insumo '.($line['name'] ?? '').' no estoque.']);
             }
         }

@@ -10,6 +10,7 @@ use App\Services\LoyaltyRedemptions;
 use App\Services\MenuCatalog;
 use App\Services\OnlinePayment;
 use App\Services\OrderFeedback;
+use App\Services\OrderInventory;
 use App\Services\PostcodeLookup;
 use App\Services\Referrals;
 use App\Services\StoreAvailability;
@@ -188,7 +189,7 @@ class MenuController extends Controller
                 if ($existing) {
                     return $existing->public_id;
                 }
-                $quote = $calculator->calculate($current, $draft['data']);
+                $quote = $calculator->calculate($current, $draft['data'], lockStock: true);
                 if (! hash_equals($calculator->fingerprint($draft['quote']), $calculator->fingerprint($quote))) {
                     throw ValidationException::withMessages(['cart' => 'O cardápio ou frete mudou. Revise os novos valores antes de confirmar.']);
                 }
@@ -206,6 +207,7 @@ class MenuController extends Controller
                     'coupon_customer_hash' => $quote['coupon_customer_hash'], 'discount_cents' => $quote['discount_cents'],
                     'whatsapp_opt_in' => ! empty($draft['data']['whatsapp_opt_in']), 'whatsapp_opt_in_at' => ! empty($draft['data']['whatsapp_opt_in']) ? now() : null,
                 ]);
+                app(OrderInventory::class)->reserve($current, $id, $quote['inventory_plan']);
                 app(LoyaltyRedemptions::class)->redeem($quote, $id);
                 foreach ($quote['items'] as $item) {
                     $item['options'] = json_encode($item['options'], JSON_THROW_ON_ERROR);

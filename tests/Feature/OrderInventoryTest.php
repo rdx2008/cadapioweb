@@ -116,6 +116,41 @@ class OrderInventoryTest extends TestCase
         $this->assertSame(2, $line['quantity']);
     }
 
+    public function test_reservations_share_stock_between_pos_and_menu_and_release_on_cancellation(): void
+    {
+        $f = $this->fixture();
+        $legacy = $this->posOrder($f);
+        DB::table('inventory_items')->where('id', $f['item'])->update(['balance' => 250]);
+        $this->post(route('inventory.settings'), ['store_id' => $f['store'], 'inventory_auto' => 1, 'inventory_reserve' => 1, 'confirmed' => 1])->assertSessionHasNoErrors();
+        $key = (string) Str::uuid();
+        $cart = ['customer_name' => 'Ana', 'phone' => '11999999999', 'mode' => 'pickup', 'payment_method' => 'cash', 'idempotency_key' => $key, 'cart_lines' => [['product_id' => $f['product'], 'quantity' => 1]]];
+        $this->post('/cardapio/loja/review', $cart)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('order_inventory_reservations', 0);
+
+        $reserved = $this->posOrder($f);
+        $this->assertDatabaseHas('order_inventory_reservations', ['order_id' => $reserved->id, 'item_id' => $f['item'], 'quantity' => 250]);
+        $this->assertDatabaseHas('inventory_items', ['id' => $f['item'], 'balance' => 250]);
+        $this->get(route('inventory.index', ['store_id' => $f['store']]))->assertOk()->assertSee('Reservado em pedidos')->assertSee('Disponível para reservar');
+
+        $this->post('/pos/'.$f['store'].'/review/'.$reserved->idempotency_key.'/confirm')->assertRedirect();
+        $this->assertDatabaseCount('order_inventory_reservations', 1);
+        $this->post('/cardapio/loja', ['draft_id' => $key])->assertSessionHasErrors('cart');
+        $this->post('/orders/'.$legacy->id.'/status', ['status' => 'preparing'])->assertSessionHasErrors('stock');
+        $this->assertDatabaseCount('inventory_movements', 0);
+        $this->post('/orders/'.$reserved->id.'/status', ['status' => 'cancelled', 'cancellation_reason' => 'Duplicado'])->assertSessionHasNoErrors();
+
+        $this->post('/cardapio/loja', ['draft_id' => $key])->assertRedirect()->assertSessionHasNoErrors();
+        $online = DB::table('orders')->where('idempotency_key', $key)->firstOrFail();
+        $this->assertDatabaseHas('order_inventory_reservations', ['order_id' => $online->id, 'item_id' => $f['item'], 'quantity' => 250]);
+        $this->post('/orders/'.$online->id.'/status', ['status' => 'accepted'])->assertSessionHasNoErrors();
+        $this->post(route('inventory.settings'), ['store_id' => $f['store'], 'inventory_auto' => 0, 'confirmed' => 1])->assertSessionHasNoErrors();
+        $this->assertEquals(250, app(OrderInventory::class)->reservedQuantities($f['store'], [$f['item']])->get($f['item']));
+        $this->post('/orders/'.$online->id.'/status', ['status' => 'preparing'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('inventory_items', ['id' => $f['item'], 'balance' => 0]);
+        $this->assertDatabaseCount('inventory_movements', 1);
+        $this->assertEmpty(app(OrderInventory::class)->reservedQuantities($f['store'], [$f['item']]));
+    }
+
     public function test_shortage_or_audit_failure_rolls_back_all_ingredients_and_production_state(): void
     {
         $f = $this->fixture();

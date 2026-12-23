@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\Inventory;
 use App\Services\InventoryCosts;
+use App\Services\OrderInventory;
 use App\Support\Audit;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,18 +17,19 @@ class InventoryController extends Controller
 {
     public function settings(Request $request, Inventory $inventory): RedirectResponse
     {
-        $data = $request->validate(['store_id' => 'required|integer|min:1', 'inventory_auto' => 'required|boolean', 'confirmed' => 'accepted']);
+        $data = $request->validate(['store_id' => 'required|integer|min:1', 'inventory_auto' => 'required|boolean', 'inventory_reserve' => 'sometimes|boolean', 'confirmed' => 'accepted']);
         DB::transaction(function () use ($request, $inventory, $data): void {
             $user = $inventory->member($request->user(), true);
-            DB::table('stores')->where('tenant_id', $user->tenant_id)->where('id', $data['store_id'])->lockForUpdate()->firstOrFail();
-            DB::table('stores')->where('id', $data['store_id'])->update(['inventory_auto' => $data['inventory_auto'], 'updated_at' => now()]);
-            Audit::record('inventory.automation_changed', ['store_id' => (int) $data['store_id'], 'enabled' => (bool) $data['inventory_auto']], $user->tenant_id);
+            $store = DB::table('stores')->where('tenant_id', $user->tenant_id)->where('id', $data['store_id'])->lockForUpdate()->firstOrFail();
+            $reserve = (bool) $data['inventory_auto'] && (bool) ($data['inventory_reserve'] ?? $store->inventory_reserve);
+            DB::table('stores')->where('id', $store->id)->update(['inventory_auto' => $data['inventory_auto'], 'inventory_reserve' => $reserve, 'updated_at' => now()]);
+            Audit::record('inventory.automation_changed', ['store_id' => $store->id, 'enabled' => (bool) $data['inventory_auto'], 'reserve' => $reserve], $user->tenant_id);
         }, 3);
 
-        return redirect()->route('inventory.index', ['store_id' => $data['store_id']])->with('success', 'Configuração salva para novos pedidos. Pedidos já registrados mantêm sua composição.');
+        return redirect()->route('inventory.index', ['store_id' => $data['store_id']])->with('success', 'Configuração salva para novos pedidos. Pedidos já registrados mantêm suas fichas e reservas.');
     }
 
-    public function index(Request $request, Inventory $inventory): Response
+    public function index(Request $request, Inventory $inventory, OrderInventory $orderInventory): Response
     {
         $user = $inventory->member($request->user());
         $data = $request->validate(['store_id' => 'nullable|integer|min:1', 'item' => 'nullable|integer|min:1', 'items_page' => 'nullable|integer|min:1|max:100000', 'page' => 'nullable|integer|min:1|max:100000']);
@@ -38,12 +40,13 @@ class InventoryController extends Controller
         abort_if(isset($data['item']) && ! (clone $query)->where('id', $data['item'])->exists(), 404);
         $lowCount = (clone $query)->where('active', true)->whereColumn('balance', '<=', 'minimum')->count();
         $items = $query->orderBy('name')->paginate(25, ['*'], 'items_page')->withQueryString();
+        $reservedQuantities = $store ? $orderInventory->reservedQuantities($store->id, $items->pluck('id')->all()) : collect();
         $lastMovements = DB::table('inventory_movements')->whereIn('item_id', $items->pluck('id'))->selectRaw('item_id, MAX(id) as last_id')->groupBy('item_id')->pluck('last_id', 'item_id');
         $costReviews = $items->mapWithKeys(fn ($item) => [$item->id => InventoryCosts::reviewHash($item, (int) ($lastMovements[$item->id] ?? 0))]);
         $history = DB::table('inventory_movements')->join('users', 'users.id', '=', 'inventory_movements.user_id')->where('inventory_movements.tenant_id', $user->tenant_id)->where('inventory_movements.store_id', $store?->id ?? 0)
             ->when(isset($data['item']), fn ($q) => $q->where('item_id', $data['item']))->select('inventory_movements.*', 'users.name as operator_name')->orderByDesc('inventory_movements.id')->paginate(30)->withQueryString();
 
-        return response()->view('inventory.index', compact('stores', 'store', 'items', 'history', 'lowCount', 'costReviews'))->header('Cache-Control', 'private, no-store');
+        return response()->view('inventory.index', compact('stores', 'store', 'items', 'history', 'lowCount', 'costReviews', 'reservedQuantities'))->header('Cache-Control', 'private, no-store');
     }
 
     public function save(Request $request, Inventory $inventory, ?int $id = null): RedirectResponse

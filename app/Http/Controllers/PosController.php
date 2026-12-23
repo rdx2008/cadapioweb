@@ -12,6 +12,7 @@ use App\Services\FareCalculator;
 use App\Services\LoyaltyRedemptions;
 use App\Services\MenuCatalog;
 use App\Services\OnlinePayment;
+use App\Services\OrderInventory;
 use App\Services\TenantState;
 use App\Services\WhatsappNotifications;
 use App\Support\Audit;
@@ -232,7 +233,7 @@ class PosController extends Controller
             $request->validate(['review_hash' => 'required|string|size:64']);
             abort_unless(hash_equals(hash('sha256', json_encode($draft, JSON_THROW_ON_ERROR)), $request->input('review_hash')), 409, 'A revisão mudou. Abra a revisão atual antes de confirmar.');
             try {
-                $quote = $calculator->calculate($store, $draft['data'], true);
+                $quote = $calculator->calculate($store, $draft['data'], true, lockStock: true);
             } catch (ValidationException $exception) {
                 $request->session()->flashInput($draft['data']);
                 throw $exception->redirectTo(route('pos.sale', ['id' => $id, 'tab' => $draft['data']['dining_tab_id'] ?? null]));
@@ -258,6 +259,7 @@ class PosController extends Controller
                 'discount_cents' => $quote['discount_cents'],
                 'created_at' => now(), 'updated_at' => now(),
             ]);
+            app(OrderInventory::class)->reserve($store, $orderId, $quote['inventory_plan']);
             app(LoyaltyRedemptions::class)->redeem($quote, $orderId);
             foreach ($quote['items'] as $item) {
                 $item['options'] = json_encode($item['options'], JSON_THROW_ON_ERROR);

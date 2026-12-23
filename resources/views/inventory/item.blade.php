@@ -1,4 +1,11 @@
-<section class="card" style="margin-bottom:16px"><div class="section-head"><h3>{{ $item->name }}</h3><span class="badge">{{ !$item->active?'Inativo':($item->balance<=$item->minimum?'Repor estoque':'Em estoque') }}</span></div><p>Saldo: <strong>{{ $quantity($item->balance) }} {{ $item->unit }}</strong> · Mínimo: {{ $quantity($item->minimum) }} {{ $item->unit }}</p><a href="{{ route('inventory.index',['store_id'=>$store->id,'item'=>$item->id]) }}#historico">Ver movimentações deste insumo</a>
+<section class="card" style="margin-bottom:16px"><div class="section-head"><h3>{{ $item->name }}</h3><span class="badge">{{ !$item->active?'Inativo':($item->balance<=$item->minimum?'Repor estoque':'Em estoque') }}</span></div><p>Saldo: <strong>{{ $quantity($item->balance) }} {{ $item->unit }}</strong> · Mínimo: {{ $quantity($item->minimum) }} {{ $item->unit }}</p>
+@php
+    $reserved = (int) ($reservedQuantities[$item->id] ?? 0);
+@endphp
+@if($store->inventory_reserve || $reserved > 0)
+    <p>Reservado em pedidos <strong>{{ $quantity($reserved) }} {{ $item->unit }}</strong> · Disponível para reservar <strong>{{ $quantity(max(0, $item->balance - $reserved)) }} {{ $item->unit }}</strong></p>
+    @if($reserved > $item->balance)<p class="notice">O saldo físico está abaixo da quantidade reservada. Confira os pedidos pendentes e reponha o insumo.</p>@endif
+@endif<a href="{{ route('inventory.index',['store_id'=>$store->id,'item'=>$item->id]) }}#historico">Ver movimentações deste insumo</a>
 @include('inventory.valuation')
 @if($item->active)
 @php
