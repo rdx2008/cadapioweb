@@ -1,0 +1,9 @@
+@extends('menu-layout')
+@section('content')
+<div class="auth"><div class="heading"><div class="eyebrow">Mais uma vez com a gente</div><h1>Pedir novamente</h1><p>{{ $store->name }} · A partir do pedido #{{ $order->id }}</p></div>
+<section class="card"><p>Prepare uma nova sacola com os produtos e escolhas do pedido anterior. Os preços abaixo são os atuais, sem reutilizar cupom ou frete antigos.</p><p>Depois, confira a sacola e escolha entrega ou retirada e pagamento. Seus dados de contato e endereço precisam ser preenchidos novamente. Nenhum pedido ou cobrança é criado nesta etapa.</p></section>
+@if($reason)<section class="card"><h2>Confira o cardápio atual</h2><p>{{ $reason }}</p><a class="button" href="{{ url('/cardapio/'.$store->slug) }}">Montar nova sacola</a></section>@else
+<section class="card"><h2>Produtos com preços atuais</h2>@foreach($currentItems as $item)<div class="review-line"><strong>{{ $item['quantity'] }} × {{ $item['name'] }}</strong><span>R$ {{ number_format($item['quantity']*$item['unit_cents']/100,2,',','.') }}</span></div>@foreach($item['options'] as $option)<p class="compact muted">{{ $option['group'] }}: {{ $option['name'] }}</p>@endforeach @endforeach<hr><h2>Produtos: R$ {{ number_format($subtotal/100,2,',','.') }}</h2><p>Frete e eventual desconto por cupom serão calculados ao revisar o novo pedido. Pedido mínimo da loja: R$ {{ number_format($store->minimum_order_cents/100,2,',','.') }} em produtos. Horários, preços e disponibilidade serão conferidos novamente na confirmação.</p>
+<form method="post" action="{{ route('orders.repeat.prepare',$order->public_id) }}">@csrf<label><input type="checkbox" name="confirmed" value="1" required>Quero preparar uma nova sacola com estas escolhas e conferir os valores atuais.</label><button class="full-button">Preparar nova sacola →</button></form></section>@endif
+<p><a href="{{ route('orders.tracking',$order->public_id) }}">← Voltar ao pedido anterior</a></p></div>
+@endsection
