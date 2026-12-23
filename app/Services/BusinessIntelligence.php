@@ -28,12 +28,19 @@ class BusinessIntelligence
         return $result;
     }
 
-    public function customerExpression(): string
+    public function phoneDigitsExpression(): string
     {
         $digits = 'orders.phone';
         foreach ([' ', '+', '(', ')', '-', '.', "\t", "\r", "\n", "\u{00A0}"] as $character) {
             $digits = "REPLACE($digits, '$character', '')";
         }
+
+        return $digits;
+    }
+
+    public function customerExpression(): string
+    {
+        $digits = $this->phoneDigitsExpression();
         $phone = "CASE WHEN LENGTH($digits) IN (12,13) AND SUBSTR($digits,1,2) = '55' THEN SUBSTR($digits,3) ELSE $digits END";
         $numeric = DB::connection()->getDriverName() === 'pgsql' ? "$digits ~ '^[0-9]+$'" : "$digits NOT GLOB '*[^0-9]*'";
 

@@ -30,6 +30,10 @@
         <small>Use o código da loja e o telefone cadastrado. Valide o desconto na revisão do pedido.</small>
     </label>
 @endif
+@if(!empty($campaignToken))
+    <input type="hidden" name="campaign_token" value="{{ $campaignToken }}">
+    <p class="muted full">A loja pode associar este pedido à campanha que enviou para você.</p>
+@endif
 @if($referralsEnabled ?? false)
     <label>Código de indicação (opcional)
         <input name="referral_code" value="{{ is_string(old('referral_code', $referralCode)) ? old('referral_code', $referralCode) : '' }}" maxlength="24" autocomplete="off">

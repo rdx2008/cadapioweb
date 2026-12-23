@@ -10,6 +10,7 @@
         <p>Veja quem voltou a comprar, quando foi o último pedido e quanto cada cliente gastou na loja.</p>
         @if($store)
             <a href="{{ route('customers.loyalty', $store->id) }}">Fidelidade →</a>
+            <a href="{{ route('customers.campaigns', $store->id) }}">Campanhas →</a>
             <a href="{{ route('referrals.index', ['store_id' => $store->id]) }}">Indicações e recompensas →</a>
         @endif
     </div>

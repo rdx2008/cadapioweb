@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\CheckoutQuote;
+use App\Services\CustomerCampaigns;
 use App\Services\DeliveryConfirmation;
 use App\Services\DeliveryCoverage;
 use App\Services\LoyaltyRedemptions;
@@ -55,7 +56,10 @@ class MenuController extends Controller
             $referralCode = '';
         }
 
-        return view('menu', $catalog + ['store' => $store, 'zones' => $zones, 'hasDelivery' => $hasDelivery, 'isOpen' => $availability->isOpen($store), 'referralsEnabled' => $referralsEnabled, 'referralCode' => $referralCode]);
+        $campaignToken = $request->query('campanha', $request->session()->getOldInput('campaign_token'));
+        $campaignToken = is_string($campaignToken) && Str::isUuid($campaignToken) ? $campaignToken : null;
+
+        return view('menu', $catalog + ['store' => $store, 'zones' => $zones, 'hasDelivery' => $hasDelivery, 'isOpen' => $availability->isOpen($store), 'referralsEnabled' => $referralsEnabled, 'referralCode' => $referralCode, 'campaignToken' => $campaignToken]);
     }
 
     public function review(Request $request, string $slug, CheckoutQuote $calculator): RedirectResponse
@@ -98,6 +102,7 @@ class MenuController extends Controller
             'variants' => 'nullable|array|max:500', 'variants.*' => 'nullable|integer|min:1',
             'idempotency_key' => 'required|uuid',
             'referral_code' => 'nullable|string|alpha_num:ascii|size:24',
+            'campaign_token' => 'nullable|uuid',
             'coupon_code' => 'nullable|string|max:24|alpha_dash:ascii',
             'loyalty_code' => LoyaltyRedemptions::CODE_RULE,
         ]);
@@ -208,6 +213,7 @@ class MenuController extends Controller
                 }
                 app(OnlinePayment::class)->reserve(DB::table('orders')->where('id', $id)->firstOrFail());
                 app(Referrals::class)->record($current, $id, isset($draft['data']['referral_code']) ? strtolower($draft['data']['referral_code']) : null);
+                app(CustomerCampaigns::class)->attribute($current, $id, $draft['data']['campaign_token'] ?? null);
 
                 return $public;
             }, 3);
