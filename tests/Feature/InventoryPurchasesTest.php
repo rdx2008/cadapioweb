@@ -108,6 +108,52 @@ class InventoryPurchasesTest extends TestCase
         $this->get(route('purchases.show', $id))->assertOk()->assertSee('Gerar conta a pagar');
     }
 
+    public function test_closing_the_remainder_preserves_stock_and_limits_the_payable_to_receipts(): void
+    {
+        $f = $this->fixture();
+        $this->post(route('purchases.store'), $this->draft($f))->assertSessionHasNoErrors();
+        $id = DB::table('inventory_purchases')->value('id');
+        $flour = DB::table('inventory_purchase_lines')->where('purchase_id', $id)->where('item_id', $f['items'][0])->value('id');
+        $closureUrl = route('purchases.close-remainder', $id);
+        $closure = ['request_key' => (string) Str::uuid(), 'revision' => 1, 'confirmed' => 1, 'reason' => 'Fornecedor confirmou o restante cancelado.'];
+        $this->post($closureUrl, $closure)->assertConflict();
+
+        $receive = $this->receive($id) + ['quantities' => [$flour => '0,500']];
+        $this->post(route('purchases.receive', $id), $receive)->assertSessionHasNoErrors();
+        $this->post($closureUrl, $closure)->assertConflict();
+        $this->get(route('purchases.show', $id))->assertOk()->assertSee('Encerrar saldo pendente');
+
+        $closure['revision'] = 2;
+        $this->post($closureUrl, $closure)->assertRedirect(route('purchases.show', $id))->assertSessionHasNoErrors();
+        $this->post($closureUrl, $closure)->assertRedirect();
+        $this->post($closureUrl, array_replace($closure, ['reason' => 'Motivo diferente']))->assertConflict();
+        $this->post($closureUrl, array_replace($closure, ['request_key' => (string) Str::uuid()]))->assertConflict();
+        $this->post(route('purchases.receive', $id), $this->receive($id))->assertConflict();
+        $this->post(route('purchases.receive', $id), $receive)->assertRedirect()->assertSessionHas('success', 'Entrega já registrada. O saldo da compra está encerrado.');
+
+        $this->assertDatabaseHas('inventory_purchases', ['id' => $id, 'status' => 'closed_partial', 'revision' => 3,
+            'total_cents' => 2001, 'closed_received_cents' => 389, 'remainder_closed_by' => $f['owner']->id]);
+        $this->assertDatabaseHas('inventory_items', ['id' => $f['items'][0], 'balance' => 500, 'stock_value_cents' => 389]);
+        $this->assertDatabaseHas('inventory_items', ['id' => $f['items'][1], 'balance' => 0]);
+        $this->assertDatabaseCount('inventory_movements', 1);
+        $this->assertDatabaseCount('inventory_purchase_events', 3);
+        $this->assertDatabaseCount('financial_accounts', 0);
+        $this->assertDatabaseHas('inventory_purchase_events', ['purchase_id' => $id, 'action' => 'closed_partial']);
+
+        $this->get(route('purchases.show', $id))->assertOk()->assertSee('Saldo encerrado')->assertSee($closure['reason'])
+            ->assertSee('R$ 3,89')->assertSee('R$ 16,12')->assertSee('Gerar conta a pagar')->assertDontSee('Registrar recebimento');
+        $this->get(route('purchases.index', ['store_id' => $f['store'], 'status' => 'closed_partial']))->assertOk()->assertSee('NF 123');
+        $payable = ['request_key' => (string) Str::uuid(), 'revision' => 3, 'due_on' => '2026-12-30', 'confirmed' => 1];
+        $this->post(route('finance.purchase', $id), $payable + ['amount' => '20,01'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->post(route('finance.purchase', $id), $payable)->assertRedirect();
+        $this->assertDatabaseHas('financial_accounts', ['purchase_id' => $id, 'direction' => 'payable', 'amount_cents' => 389]);
+        $this->assertDatabaseCount('financial_accounts', 1);
+        $this->assertDatabaseCount('cash_entries', 0);
+
+        $this->actingAs($this->owner($this->tenant('outra')));
+        $this->post($closureUrl, array_replace($closure, ['request_key' => (string) Str::uuid()]))->assertNotFound();
+    }
+
     public function test_draft_edit_requires_current_revision_and_receipt_requires_current_review(): void
     {
         $f = $this->fixture();

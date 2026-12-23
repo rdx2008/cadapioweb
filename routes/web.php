@@ -113,6 +113,7 @@ Route::middleware(['auth', RequireActiveSubscription::class])->group(function ()
     Route::get('/inventory/purchases/{id}/edit', [InventoryPurchaseController::class, 'form'])->whereNumber('id')->name('purchases.edit');
     Route::post('/inventory/purchases/{id}', [InventoryPurchaseController::class, 'save'])->whereNumber('id')->name('purchases.update');
     Route::post('/inventory/purchases/{id}/receive', [InventoryPurchaseController::class, 'receive'])->whereNumber('id')->middleware('throttle:30,1,purchase-receive:')->name('purchases.receive');
+    Route::post('/inventory/purchases/{id}/close-remainder', [InventoryPurchaseController::class, 'closeRemainder'])->whereNumber('id')->middleware('throttle:30,1,purchase-close-remainder:')->name('purchases.close-remainder');
     Route::post('/inventory/purchases/{id}/cancel', [InventoryPurchaseController::class, 'cancel'])->whereNumber('id')->name('purchases.cancel');
     Route::get('/inventory/costs', [InventoryCostController::class, 'index'])->name('costs.index');
     Route::get('/inventory/costs/products/{id}', [InventoryCostController::class, 'simulator'])->whereNumber('id')->name('costs.simulator');

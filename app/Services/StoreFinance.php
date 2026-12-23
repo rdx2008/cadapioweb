@@ -86,9 +86,10 @@ class StoreFinance
         if ($existing = $this->replay($user, $data, $hash)) {
             return $existing;
         }
-        abort_unless($purchase->status === 'received' && $purchase->total_cents > 0 && $purchase->revision === (int) $data['revision'], 409, 'Confira o recebimento e a versão da compra.');
+        $amount = InventoryPurchases::payableAmount($purchase);
+        abort_unless($amount > 0 && $purchase->revision === (int) $data['revision'], 409, 'Confira o fechamento e a versão da compra.');
         abort_if(DB::table('financial_accounts')->where('purchase_id', $purchaseId)->exists(), 409, 'Esta compra já tem uma conta financeira. Abra a conta existente.');
-        $id = DB::table('financial_accounts')->insertGetId(['tenant_id' => $user->tenant_id, 'store_id' => $purchase->store_id, 'purchase_id' => $purchaseId, 'direction' => 'payable', 'description' => 'Compra #'.$purchaseId.($purchase->reference ? ' · '.$purchase->reference : ''), 'counterparty' => $purchase->supplier_name, 'category' => 'supplies', 'due_on' => $data['due_on'], 'amount_cents' => $purchase->total_cents, 'created_by' => $user->id, 'created_at' => now(), 'updated_at' => now()]);
+        $id = DB::table('financial_accounts')->insertGetId(['tenant_id' => $user->tenant_id, 'store_id' => $purchase->store_id, 'purchase_id' => $purchaseId, 'direction' => 'payable', 'description' => 'Compra #'.$purchaseId.($purchase->reference ? ' · '.$purchase->reference : ''), 'counterparty' => $purchase->supplier_name, 'category' => 'supplies', 'due_on' => $data['due_on'], 'amount_cents' => $amount, 'created_by' => $user->id, 'created_at' => now(), 'updated_at' => now()]);
         $this->event($user, $id, 'purchase', $data, $hash);
 
         return $id;

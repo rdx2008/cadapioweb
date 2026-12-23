@@ -95,7 +95,16 @@ class InventoryPurchases
         $purchase = DB::table('inventory_purchases')->find($id);
         $lines = DB::table('inventory_purchase_lines')->where('purchase_id', $id)->orderBy('id')->get();
         DB::table('inventory_purchase_events')->insert(['purchase_id' => $id, 'user_id' => $user->id, 'action' => $action, 'snapshot' => json_encode(['purchase' => $purchase, 'lines' => $lines, 'receipt' => $receipt], JSON_THROW_ON_ERROR), 'request_key' => $key, 'request_hash' => $hash, 'created_at' => now()]);
-        Audit::record('inventory.purchase_'.$action, ['purchase_id' => $id, 'revision' => $purchase->revision, 'total_cents' => $purchase->total_cents], $user->tenant_id);
+        Audit::record('inventory.purchase_'.$action, ['purchase_id' => $id, 'revision' => $purchase->revision, 'total_cents' => $purchase->total_cents, 'closed_received_cents' => $purchase->closed_received_cents], $user->tenant_id);
+    }
+
+    public static function payableAmount(object $purchase): int
+    {
+        return match ($purchase->status) {
+            'received' => (int) $purchase->total_cents,
+            'closed_partial' => (int) $purchase->closed_received_cents,
+            default => 0,
+        };
     }
 
     public function save(object $user, array $data, ?int $id = null): int
@@ -225,6 +234,34 @@ class InventoryPurchases
         ksort($normalized);
 
         return $normalized;
+    }
+
+    public function closeRemainder(object $user, int $id, int $revision, string $reason, string $key): void
+    {
+        $reason = trim($reason);
+        abort_if($reason === '', 422);
+        $hash = hash('sha256', json_encode([$id, $revision, $reason], JSON_THROW_ON_ERROR));
+        if ($this->replay($key, $hash, 'closed_partial', $user, $id)) {
+            return;
+        }
+
+        $purchase = DB::table('inventory_purchases')->where('tenant_id', $user->tenant_id)
+            ->where('id', $id)->lockForUpdate()->firstOrFail();
+        abort_unless($purchase->status === 'partial' && $purchase->revision === $revision, 409,
+            'Confira a situação e o saldo atual da compra antes de encerrar.');
+        abort_if(DB::table('financial_accounts')->where('purchase_id', $id)->exists(), 409, 'Esta compra já tem uma conta financeira vinculada.');
+        $lines = $this->receiptLines($id);
+        abort_unless($lines->contains(fn (object $line): bool => $line->quantity_pending > 0)
+            && $lines->contains(fn (object $line): bool => $line->quantity_received > 0), 409, 'Confira as quantidades registradas nesta compra.');
+        $receivedCents = (int) $lines->sum('value_received_cents');
+        abort_unless($receivedCents >= 0 && $receivedCents <= $purchase->total_cents, 409, 'Confira os custos registrados nesta compra.');
+
+        DB::table('inventory_purchases')->where('id', $id)->update([
+            'status' => 'closed_partial', 'revision' => $revision + 1,
+            'remainder_closed_by' => $user->id, 'remainder_closed_at' => now(),
+            'remainder_close_reason' => $reason, 'closed_received_cents' => $receivedCents, 'updated_at' => now(),
+        ]);
+        $this->event($id, $user, 'closed_partial', $key, $hash);
     }
 
     public function cancel(object $user, int $id, int $revision, string $reason, string $key): void

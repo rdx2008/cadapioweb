@@ -15,7 +15,7 @@ class InventoryPurchaseController extends Controller
     public function index(Request $request, Inventory $inventory): Response
     {
         $user = $inventory->member($request->user());
-        $data = $request->validate(['store_id' => 'nullable|integer|min:1', 'status' => 'nullable|in:draft,partial,received,cancelled', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d', 'page' => 'nullable|integer|min:1|max:100000']);
+        $data = $request->validate(['store_id' => 'nullable|integer|min:1', 'status' => 'nullable|in:draft,partial,received,closed_partial,cancelled', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d', 'page' => 'nullable|integer|min:1|max:100000']);
         if (! empty($data['from']) && ! empty($data['to']) && $data['to'] < $data['from']) {
             throw ValidationException::withMessages(['to' => 'A data final deve ser posterior ou igual ao início.']);
         }
@@ -67,7 +67,9 @@ class InventoryPurchaseController extends Controller
 
         $financialAccount = DB::table('financial_accounts')->where('tenant_id', $user->tenant_id)->where('purchase_id', $id)->first();
 
-        return response()->view('inventory.purchase-show', compact('purchase', 'store', 'lines', 'events', 'financialAccount') + ['reviewHash' => $service->reviewHash($purchase, $lines)])->header('Cache-Control', 'private, no-store');
+        $payableCents = InventoryPurchases::payableAmount($purchase);
+
+        return response()->view('inventory.purchase-show', compact('purchase', 'store', 'lines', 'events', 'financialAccount', 'payableCents') + ['reviewHash' => $service->reviewHash($purchase, $lines)])->header('Cache-Control', 'private, no-store');
     }
 
     public function receive(Request $request, int $id, Inventory $inventory, InventoryPurchases $purchases): RedirectResponse
@@ -80,9 +82,24 @@ class InventoryPurchaseController extends Controller
             return $purchases->receive($user, $id, $data['request_key'], $data['review_hash'], $data['quantities'] ?? null);
         }, 3);
 
-        return redirect()->route('purchases.show', $id)->with('success', $status === 'received'
-            ? 'Compra recebida por completo. Estoque e custos atualizados.'
-            : 'Entrega registrada no estoque. O restante continua pendente.');
+        $message = match ($status) {
+            'received' => 'Compra recebida por completo. Estoque e custos atualizados.',
+            'closed_partial' => 'Entrega já registrada. O saldo da compra está encerrado.',
+            default => 'Entrega registrada no estoque. O restante continua pendente.',
+        };
+
+        return redirect()->route('purchases.show', $id)->with('success', $message);
+    }
+
+    public function closeRemainder(Request $request, int $id, Inventory $inventory, InventoryPurchases $purchases): RedirectResponse
+    {
+        $data = $request->validate(['revision' => 'required|integer|min:1', 'reason' => 'required|string|max:500', 'request_key' => 'required|uuid', 'confirmed' => 'accepted']);
+        DB::transaction(function () use ($request, $inventory, $purchases, $id, $data): void {
+            $user = $inventory->member($request->user(), true);
+            $purchases->closeRemainder($user, $id, (int) $data['revision'], $data['reason'], $data['request_key']);
+        }, 3);
+
+        return redirect()->route('purchases.show', $id)->with('success', 'Saldo pendente encerrado. As entregas registradas foram preservadas.');
     }
 
     public function cancel(Request $request, int $id, Inventory $inventory, InventoryPurchases $purchases): RedirectResponse
