@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\CampaignDelivery;
 use App\Services\EvolutionService;
 use App\Services\WhatsappConnections;
 use App\Services\WhatsappInbox;
@@ -150,6 +151,7 @@ class WhatsappController extends Controller
             $status = data_get($record, 'status');
             if (is_string($externalId) && $externalId !== '' && is_string($status)) {
                 app(WhatsappNotifications::class)->receipt($connectionId, $externalId, $status);
+                app(CampaignDelivery::class)->receipt($connectionId, $externalId, $status);
                 app(WhatsappInbox::class)->receipt($connectionId, $externalId, $status);
             }
         }

@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use App\Services\BusinessIntelligence;
+use App\Services\CampaignDelivery;
 use App\Services\CustomerLoyalty;
 use App\Services\DispatchService;
 use Illuminate\Support\Facades\Artisan;
@@ -38,6 +39,11 @@ Schedule::command('dispatch:tick')->everyTenSeconds()->withoutOverlapping();
 Schedule::command('payments:sync')->everyThirtySeconds()->withoutOverlapping(5)->runInBackground();
 Schedule::command('finance:recurrences')->hourly()->withoutOverlapping(10)->runInBackground();
 Schedule::command('ifood:sync')->everyThirtySeconds()->withoutOverlapping(10)->runInBackground();
+Artisan::command('campaigns:send', function (CampaignDelivery $delivery): void {
+    $this->info($delivery->process().' tentativa(s) de envio de campanha.');
+});
+Schedule::command('campaigns:send')->everyMinute()->withoutOverlapping(10)->runInBackground();
+
 Schedule::command('whatsapp:send')->everyTenSeconds()->withoutOverlapping(5)->runInBackground();
 Schedule::command('whatsapp:reconcile')->everyMinute()->withoutOverlapping(5)->runInBackground();
 Schedule::command('fiscal:process')->everyThirtySeconds()->withoutOverlapping(5)->runInBackground();

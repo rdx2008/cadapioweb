@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\CampaignDelivery;
 use App\Services\CustomerCampaigns;
 use App\Services\Inventory;
 use App\Support\Audit;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -43,7 +45,7 @@ class CustomerCampaignController extends Controller
         return redirect()->route('customers.campaigns.show', [$store->id, $campaignId])->with('success', 'Rascunho salvo.');
     }
 
-    public function show(Request $request, int $storeId, int $id, CustomerCampaigns $service): Response
+    public function show(Request $request, int $storeId, int $id, CustomerCampaigns $service, CampaignDelivery $delivery): Response
     {
         $store = $this->store($request, $storeId);
         $campaign = $this->campaign($store->id, $id);
@@ -55,9 +57,15 @@ class CustomerCampaignController extends Controller
             ->selectRaw('COUNT(*) AS purchases, COUNT(DISTINCT recipient.id) AS buyers, COALESCE(SUM(orders.total_cents),0) AS total_cents')->first();
         $opened = (clone $contacts)->whereNotNull('opened_at')->count();
         $previewCount = $campaign->status === 'draft' ? $audience->count() : $contacts->count();
+        $toSchedule = (clone $contacts)->whereNull('delivery_status')->whereNull('opened_at')->count();
+        $deliveryCounts = (clone $contacts)->whereNotNull('delivery_status')->groupBy('delivery_status')
+            ->selectRaw('delivery_status, COUNT(*) AS quantity')->pluck('quantity', 'delivery_status');
+        $acceptedCount = (clone $contacts)->whereNotNull('sent_at')->count();
+        $nextSend = (clone $contacts)->where('delivery_status', 'queued')->min('scheduled_at');
+        $connection = $delivery->connection($store);
         $recipients = $contacts->orderBy('id')->paginate(20);
 
-        return response()->view('customers.campaign', compact('store', 'campaign', 'previewCount', 'opened', 'recipients', 'metrics'))->header('Cache-Control', 'private, no-store');
+        return response()->view('customers.campaign', compact('store', 'campaign', 'previewCount', 'opened', 'recipients', 'metrics', 'toSchedule', 'deliveryCounts', 'acceptedCount', 'nextSend', 'connection'))->header('Cache-Control', 'private, no-store');
     }
 
     public function activate(Request $request, int $storeId, int $id, CustomerCampaigns $service): RedirectResponse
@@ -87,6 +95,36 @@ class CustomerCampaignController extends Controller
         return back()->with('success', 'Campanha aberta para atendimento no WhatsApp.');
     }
 
+    public function schedule(Request $request, int $storeId, int $id, CampaignDelivery $delivery): RedirectResponse
+    {
+        $store = $this->store($request, $storeId);
+        $data = $request->validate(['scheduled_for' => 'nullable|date_format:Y-m-d\TH:i', 'confirm' => 'accepted']);
+        $scheduledAt = isset($data['scheduled_for'])
+            ? Carbon::createFromFormat('!Y-m-d\TH:i', $data['scheduled_for'], $store->timezone ?? 'America/Sao_Paulo')->utc()
+            : now();
+        if ($scheduledAt->lt(now()->startOfMinute())) {
+            throw ValidationException::withMessages(['scheduled_for' => 'Escolha um horário a partir de agora.']);
+        }
+
+        $count = $delivery->enqueue($store, $id, $scheduledAt);
+
+        return back()->with('success', $count ? $count.' mensagem(ns) adicionada(s) à fila.' : 'Nenhum contato novo para colocar na fila.');
+    }
+
+    public function cancelSchedule(Request $request, int $storeId, int $id): RedirectResponse
+    {
+        $store = $this->store($request, $storeId);
+        $count = DB::transaction(function () use ($store, $id): int {
+            $campaign = $this->campaign($store->id, $id, true);
+            abort_unless($campaign->status === 'active', 409);
+
+            return DB::table('customer_campaign_recipients')->where('campaign_id', $id)->where('delivery_status', 'queued')
+                ->update(['delivery_status' => null, 'connection_id' => null, 'scheduled_at' => null, 'delivery_issue' => null]);
+        });
+
+        return back()->with('success', $count.' mensagem(ns) retirada(s) da fila.');
+    }
+
     public function close(Request $request, int $storeId, int $id): RedirectResponse
     {
         $store = $this->store($request, $storeId);
@@ -95,6 +133,8 @@ class CustomerCampaignController extends Controller
             $campaign = $this->campaign($store->id, $id, true);
             abort_unless($campaign->status === 'active' || $campaign->status === 'closed', 409);
             DB::table('customer_campaigns')->where('id', $id)->update(['status' => 'closed', 'updated_at' => now()]);
+            DB::table('customer_campaign_recipients')->where('campaign_id', $id)->where('delivery_status', 'queued')
+                ->update(['delivery_status' => 'skipped', 'delivery_issue' => 'Campanha encerrada.']);
         });
 
         return back()->with('success', 'Campanha encerrada.');
@@ -108,15 +148,16 @@ class CustomerCampaignController extends Controller
             $campaign = $this->campaign($store->id, $id, true);
             abort_unless($campaign->status === 'active', 409, 'A campanha está encerrada.');
             $recipient = DB::table('customer_campaign_recipients')->where('id', $recipientId)->where('campaign_id', $id)->firstOrFail();
+            if ($recipient->delivery_status !== null) {
+                throw ValidationException::withMessages(['recipient' => 'Este contato tem um registro de envio pela fila. Confira a situação antes de abrir outra conversa.']);
+            }
             if (! $service->mayContact($store, $recipient)) {
                 throw ValidationException::withMessages(['recipient' => 'Este cliente está sem autorização para receber ofertas.']);
             }
             if (! $recipient->opened_at) {
                 DB::table('customer_campaign_recipients')->where('id', $recipient->id)->update(['opened_at' => now()]);
             }
-            $menu = route('menu.public', ['slug' => $store->slug, 'campanha' => $recipient->token]);
-            $unsubscribe = route('campaigns.unsubscribe', ['token' => $recipient->token]);
-            $message = $store->name."\n".$campaign->message."\n\nCardápio ".$menu."\nPara deixar de receber ofertas ".$unsubscribe;
+            $message = $service->message($store, $campaign, $recipient);
 
             return 'https://wa.me/'.$recipient->phone.'?text='.rawurlencode($message);
         });
@@ -126,15 +167,15 @@ class CustomerCampaignController extends Controller
 
     public function unsubscribe(string $token, CustomerCampaigns $service): Response
     {
-        $recipient = $service->recipient($token)->join('stores', 'stores.id', '=', 'campaign.store_id')
-            ->whereNotNull('recipient.opened_at')->select('stores.name')->firstOrFail();
+        $recipient = $service->contacted($service->recipient($token))->join('stores', 'stores.id', '=', 'campaign.store_id')
+            ->select('stores.name')->firstOrFail();
 
         return response()->view('customers.campaign-unsubscribe', ['storeName' => $recipient->name, 'token' => $token])->header('Cache-Control', 'private, no-store');
     }
 
     public function block(string $token, CustomerCampaigns $service): RedirectResponse
     {
-        $recipient = $service->recipient($token)->whereNotNull('recipient.opened_at')
+        $recipient = $service->contacted($service->recipient($token))
             ->select('campaign.store_id', 'recipient.customer_key')->firstOrFail();
         DB::transaction(function () use ($recipient): void {
             DB::table('stores')->where('id', $recipient->store_id)->lockForUpdate()->firstOrFail();

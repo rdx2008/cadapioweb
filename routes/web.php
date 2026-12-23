@@ -263,6 +263,8 @@ Route::middleware(['auth', RequireActiveSubscription::class])->group(function ()
         Route::get('/customers/{storeId}/campaigns/{id}', [CustomerCampaignController::class, 'show'])->whereNumber(['storeId', 'id'])->name('customers.campaigns.show');
         Route::post('/customers/{storeId}/campaigns/{id}', [CustomerCampaignController::class, 'save'])->whereNumber(['storeId', 'id'])->name('customers.campaigns.save');
         Route::post('/customers/{storeId}/campaigns/{id}/activate', [CustomerCampaignController::class, 'activate'])->whereNumber(['storeId', 'id'])->middleware('throttle:10,1')->name('customers.campaigns.activate');
+        Route::post('/customers/{storeId}/campaigns/{id}/schedule', [CustomerCampaignController::class, 'schedule'])->whereNumber(['storeId', 'id'])->middleware('throttle:10,1,campaign-schedule:')->name('customers.campaigns.schedule');
+        Route::post('/customers/{storeId}/campaigns/{id}/cancel-schedule', [CustomerCampaignController::class, 'cancelSchedule'])->whereNumber(['storeId', 'id'])->name('customers.campaigns.cancel-schedule');
         Route::post('/customers/{storeId}/campaigns/{id}/close', [CustomerCampaignController::class, 'close'])->whereNumber(['storeId', 'id'])->name('customers.campaigns.close');
         Route::post('/customers/{storeId}/campaigns/{id}/contact/{recipientId}', [CustomerCampaignController::class, 'open'])->whereNumber(['storeId', 'id', 'recipientId'])->middleware('throttle:30,1')->name('customers.campaigns.open');
         Route::get('/feedback', [OrderFeedbackController::class, 'index'])->name('feedback.index');

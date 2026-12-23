@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\CampaignDelivery;
 use App\Services\RideProgress;
 use App\Services\WhatsappNotifications;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -56,6 +57,83 @@ class WhatsappNotificationsTest extends TestCase
     private function service(): WhatsappNotifications
     {
         return app(WhatsappNotifications::class);
+    }
+
+    public function test_campaign_queue_rechecks_consent_and_applies_early_and_late_delivery_receipts(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        $f = $this->fixture();
+        $this->actingAs($f['owner']);
+        $campaign = DB::table('customer_campaigns')->insertGetId(['store_id' => $f['store'], 'name' => 'Recompra',
+            'segment' => 'all', 'message' => 'Veja as novidades.', 'status' => 'active']);
+        foreach (['11999991234', '11999991235'] as $phone) {
+            DB::table('customer_contact_preferences')->insert(['store_id' => $f['store'], 'customer_key' => $f['tenant'].':'.$phone,
+                'whatsapp' => 'allowed', 'phone' => 'unknown']);
+            DB::table('customer_campaign_recipients')->insert(['campaign_id' => $campaign, 'customer_key' => $f['tenant'].':'.$phone,
+                'phone' => '55'.$phone, 'token' => (string) Str::uuid()]);
+        }
+        $this->resetHttp();
+        Http::preventStrayRequests();
+        $service = app(CampaignDelivery::class);
+        Http::fake(['*/message/sendText/*' => function () use ($service, $f) {
+            $service->receipt($f['connection'], 'CAMPAIGN-ID', 'DELIVERY_ACK');
+
+            return Http::response(['key' => ['id' => 'CAMPAIGN-ID']], 201);
+        }]);
+        $time = now()->addHour()->timezone('America/Sao_Paulo')->format('Y-m-d\TH:i');
+        $schedule = route('customers.campaigns.schedule', [$f['store'], $campaign]);
+        $this->post($schedule, ['scheduled_for' => $time, 'confirm' => '1'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('customer_campaign_recipients', 2);
+        $this->assertSame(0, $service->process());
+        Http::assertNothingSent();
+
+        DB::table('customer_contact_preferences')->where('customer_key', $f['tenant'].':11999991235')->update(['whatsapp' => 'blocked']);
+        $this->travel(1)->hours();
+        $this->assertSame(1, $service->process());
+        $this->assertSame(0, $service->process());
+        Http::assertSentCount(1);
+        Http::assertSent(fn (HttpRequest $sent) => $sent['number'] === '5511999991234'
+            && str_contains($sent['text'], '/cardapio/demo?campanha=') && str_contains($sent['text'], '/ofertas/'));
+        $this->assertDatabaseHas('customer_campaign_recipients', ['phone' => '5511999991234', 'external_id' => 'CAMPAIGN-ID', 'delivery_status' => 'delivered']);
+        $this->assertDatabaseHas('customer_campaign_recipients', ['phone' => '5511999991235', 'delivery_status' => 'skipped']);
+        $this->assertDatabaseCount('customer_campaign_receipts', 0);
+
+        $event = ['event' => 'MESSAGES_UPDATE', 'instance' => 'tenant-'.$f['tenant'].'-abc',
+            'data' => ['keyId' => 'CAMPAIGN-ID', 'status' => 'READ']];
+        $hook = '/webhooks/evolution/'.$f['connection'];
+        $this->postJson($hook, $event, ['X-Webhook-Token' => 'token'])->assertOk();
+        $event['data']['status'] = 'DELIVERED';
+        $this->postJson($hook, $event, ['X-Webhook-Token' => 'token'])->assertOk();
+        $this->assertDatabaseHas('customer_campaign_recipients', ['external_id' => 'CAMPAIGN-ID', 'delivery_status' => 'read']);
+        $recipient = DB::table('customer_campaign_recipients')->where('external_id', 'CAMPAIGN-ID')->firstOrFail();
+        $this->get(route('campaigns.unsubscribe', $recipient->token))->assertOk()->assertSee('Parar de receber ofertas');
+        $this->get(route('customers.campaigns.show', [$f['store'], $campaign]))->assertOk()->assertSee('Leitura confirmada');
+    }
+
+    public function test_uncertain_campaign_sends_are_never_retried_and_queued_sends_can_be_withdrawn(): void
+    {
+        $f = $this->fixture();
+        $this->actingAs($f['owner']);
+        $campaign = DB::table('customer_campaigns')->insertGetId(['store_id' => $f['store'], 'name' => 'Recompra',
+            'segment' => 'all', 'message' => 'Veja as novidades.', 'status' => 'active']);
+        $recipient = DB::table('customer_campaign_recipients')->insertGetId(['campaign_id' => $campaign,
+            'customer_key' => $f['tenant'].':11999991234', 'phone' => '5511999991234', 'token' => (string) Str::uuid()]);
+        DB::table('customer_contact_preferences')->insert(['store_id' => $f['store'], 'customer_key' => $f['tenant'].':11999991234',
+            'whatsapp' => 'allowed', 'phone' => 'unknown']);
+        $this->resetHttp();
+        Http::preventStrayRequests();
+        Http::fake(['*/message/sendText/*' => Http::failedConnection()]);
+        $schedule = route('customers.campaigns.schedule', [$f['store'], $campaign]);
+        $this->post($schedule, ['confirm' => '1'])->assertRedirect();
+        $this->post(route('customers.campaigns.cancel-schedule', [$f['store'], $campaign]))->assertRedirect();
+        $service = app(CampaignDelivery::class);
+        $this->assertSame(0, $service->process());
+        $this->post($schedule, ['confirm' => '1'])->assertRedirect();
+        $this->assertSame(1, $service->process());
+        $this->assertDatabaseHas('customer_campaign_recipients', ['id' => $recipient, 'delivery_status' => 'uncertain']);
+        $this->post($schedule, ['confirm' => '1'])->assertRedirect();
+        $this->assertSame(0, $service->process());
+        $this->assertDatabaseHas('customer_campaign_recipients', ['id' => $recipient, 'delivery_status' => 'uncertain']);
     }
 
     public function test_phone_normalization_and_template_rendering(): void

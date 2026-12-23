@@ -54,6 +54,19 @@ class CustomerCampaigns
             && ! WhatsappInbox::isBlocked((int) $store->tenant_id, $recipient->phone);
     }
 
+    public function message(object $store, object $campaign, object $recipient): string
+    {
+        $menu = route('menu.public', ['slug' => $store->slug, 'campanha' => $recipient->token]);
+        $unsubscribe = route('campaigns.unsubscribe', ['token' => $recipient->token]);
+
+        return $store->name."\n".$campaign->message."\n\nCardápio ".$menu."\nPara deixar de receber ofertas ".$unsubscribe;
+    }
+
+    public function contacted(Builder $recipients): Builder
+    {
+        return $recipients->whereRaw('COALESCE(recipient.opened_at, recipient.sent_at, recipient.send_started_at) IS NOT NULL');
+    }
+
     public function recipient(string $token): Builder
     {
         return DB::table('customer_campaign_recipients as recipient')
@@ -67,7 +80,7 @@ class CustomerCampaigns
             return;
         }
         $recipient = $this->recipient($token)->where('campaign.store_id', $store->id)
-            ->where('campaign.status', 'active')->where('recipient.opened_at', '>=', now()->subDays(self::ATTRIBUTION_DAYS))
+            ->where('campaign.status', 'active')->whereRaw('COALESCE(recipient.opened_at, recipient.sent_at, recipient.send_started_at) >= ?', [now()->subDays(self::ATTRIBUTION_DAYS)])
             ->select('recipient.*')->first();
         if ($recipient && app(Referrals::class)->identity($orderId) === $recipient->customer_key && $this->mayContact($store, $recipient)) {
             DB::table('orders')->where('id', $orderId)->where('store_id', $store->id)->update(['campaign_recipient_id' => $recipient->id]);
