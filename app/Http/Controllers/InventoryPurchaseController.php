@@ -47,7 +47,8 @@ class InventoryPurchaseController extends Controller
     {
         $data = $request->validate(['store_id' => 'required|integer|min:1', 'supplier_id' => 'required|integer|min:1', 'purchased_on' => 'required|date_format:Y-m-d', 'reference' => 'nullable|string|max:80', 'notes' => 'nullable|string|max:500',
             'freight' => 'nullable|string|max:16', 'discount' => 'nullable|string|max:16', 'revision' => $id ? 'required|integer|min:1|max:1000000' : 'nullable|integer|min:0|max:0', 'request_key' => 'required|uuid',
-            'lines' => 'required|array|min:1|max:50', 'lines.*' => 'array:item_id,quantity,unit_price', 'lines.*.item_id' => 'nullable|integer|min:1|distinct', 'lines.*.quantity' => 'nullable|string|max:15', 'lines.*.unit_price' => 'nullable|string|max:16']);
+            'lines' => 'required|array|min:1|max:50', 'lines.*' => 'array:item_id,quantity,unit_price,purchase_unit,stock_per_purchase_unit', 'lines.*.item_id' => 'nullable|integer|min:1|distinct', 'lines.*.quantity' => 'nullable|string|max:15', 'lines.*.unit_price' => 'nullable|string|max:16',
+            'lines.*.purchase_unit' => 'nullable|string|max:30', 'lines.*.stock_per_purchase_unit' => 'nullable|string|max:15']);
         $purchaseId = DB::transaction(function () use ($request, $inventory, $purchases, $data, $id): int {
             $user = $inventory->member($request->user(), true);
 

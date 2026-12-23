@@ -72,6 +72,54 @@ class InventoryPurchasesTest extends TestCase
         $this->post('/inventory/purchases/'.$id, array_replace($draft, ['revision' => 2, 'request_key' => (string) Str::uuid()]))->assertConflict();
     }
 
+    public function test_purchase_in_boxes_keeps_the_supplier_price_and_receives_in_stock_units(): void
+    {
+        $f = $this->fixture();
+        $draft = $this->draft($f);
+        $draft['lines'] = [[
+            'item_id' => $f['items'][0],
+            'quantity' => '2',
+            'unit_price' => '30',
+            'purchase_unit' => 'caixa',
+            'stock_per_purchase_unit' => '1,500',
+        ]];
+        $this->post(route('purchases.store'), $draft)->assertSessionHasNoErrors();
+        $this->post(route('purchases.store'), $draft)->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('inventory_purchases', 1);
+        $id = DB::table('inventory_purchases')->value('id');
+        $lineId = DB::table('inventory_purchase_lines')->value('id');
+        $this->assertDatabaseHas('inventory_purchase_lines', [
+            'id' => $lineId, 'unit' => 'kg', 'quantity' => 3000,
+            'purchase_unit' => 'caixa', 'purchase_quantity' => 2000, 'stock_per_purchase_unit' => 1500,
+            'unit_price_cents' => 3000, 'subtotal_cents' => 6000, 'total_cents' => 6201,
+        ]);
+        $this->get(route('purchases.edit', $id))->assertOk()->assertSee('value="2,000"', false)->assertSee('value="1,500"', false);
+        $this->get(route('purchases.show', $id))->assertOk()->assertSee('2,000 × caixa')->assertSee('R$ 30,00 / caixa')->assertSee('1 caixa = 1,500 kg');
+
+        $this->post(route('purchases.receive', $id), $this->receive($id) + ['receipt_mode' => 'partial', 'quantities' => [$lineId => '1']])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('inventory_movements', ['purchase_line_id' => $lineId, 'quantity' => 1000, 'value_cents' => 2067]);
+
+        $this->post(route('purchases.receive', $id), $this->receive($id))->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('inventory_items', ['id' => $f['items'][0], 'balance' => 3000, 'stock_value_cents' => 6201]);
+        $this->assertDatabaseHas('inventory_movements', ['purchase_line_id' => $lineId, 'quantity' => 2000, 'value_cents' => 4134]);
+    }
+
+    public function test_conversion_requires_an_equivalence_that_fits_the_stock_precision(): void
+    {
+        $draft = $this->draft($this->fixture());
+        $draft['lines'][0]['purchase_unit'] = 'pacote';
+        $this->post(route('purchases.store'), $draft)->assertSessionHasErrors('lines.0.stock_per_purchase_unit');
+
+        $draft['lines'][0]['quantity'] = '0,001';
+        $draft['lines'][0]['stock_per_purchase_unit'] = '0,001';
+        $this->post(route('purchases.store'), $draft)->assertSessionHasErrors('lines.0.stock_per_purchase_unit');
+
+        $draft['lines'][0]['quantity'] = '2';
+        $draft['lines'][0]['stock_per_purchase_unit'] = '999999,999';
+        $this->post(route('purchases.store'), $draft)->assertSessionHasErrors('lines.0.stock_per_purchase_unit');
+        $this->assertDatabaseCount('inventory_purchases', 0);
+    }
+
     public function test_partial_receipts_keep_the_remaining_balance_and_allocate_the_exact_line_value(): void
     {
         $f = $this->fixture();

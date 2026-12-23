@@ -39,20 +39,43 @@ class InventoryPurchases
 
     private function normalized(array $data): array
     {
+        $inventory = app(Inventory::class);
         $lines = [];
         foreach ($data['lines'] as $index => $line) {
-            if (empty($line['item_id']) && empty($line['quantity']) && ! isset($line['unit_price'])) {
+            $purchaseUnit = trim($line['purchase_unit'] ?? '');
+            $factor = trim($line['stock_per_purchase_unit'] ?? '');
+            if (empty($line['item_id']) && empty($line['quantity']) && ! isset($line['unit_price']) && $purchaseUnit === '' && $factor === '') {
                 continue;
             }
             if (empty($line['item_id']) || ! isset($line['quantity'], $line['unit_price'])) {
                 throw ValidationException::withMessages(['lines' => 'Selecione insumo, quantidade e preço por unidade em cada linha.']);
             }
-            $quantity = app(Inventory::class)->quantity($line['quantity'], 'lines.'.$index.'.quantity');
-            if ($quantity < 1 || isset($lines[(int) $line['item_id']])) {
+            $purchaseQuantity = $inventory->quantity($line['quantity'], 'lines.'.$index.'.quantity');
+            if ($purchaseQuantity < 1 || isset($lines[(int) $line['item_id']])) {
                 throw ValidationException::withMessages(['lines' => 'Use quantidades positivas e uma linha por insumo.']);
             }
             $price = InventoryCosts::money($line['unit_price'], 'lines.'.$index.'.unit_price', 100000000);
-            $lines[(int) $line['item_id']] = ['item_id' => (int) $line['item_id'], 'quantity' => $quantity, 'unit_price_cents' => $price, 'subtotal_cents' => intdiv($quantity * $price + 500, 1000)];
+            $quantity = $purchaseQuantity;
+            $conversion = [];
+            if ($purchaseUnit !== '' || $factor !== '') {
+                $field = 'lines.'.$index.'.stock_per_purchase_unit';
+                if ($purchaseUnit === '' || $factor === '') {
+                    throw ValidationException::withMessages([$field => 'Informe a unidade de compra e quanto cada uma contém na unidade do estoque.']);
+                }
+                $stockPerPurchaseUnit = $inventory->quantity($factor, $field);
+                $scaledStockQuantity = $purchaseQuantity * $stockPerPurchaseUnit;
+                $quantity = intdiv($scaledStockQuantity, 1000);
+                if ($quantity < 1 || $quantity > 999999999 || $scaledStockQuantity % 1000 !== 0) {
+                    throw ValidationException::withMessages([$field => 'A conversão deve resultar em uma quantidade positiva de até 999999,999 no estoque, com no máximo três casas decimais.']);
+                }
+                $conversion = ['purchase_unit' => $purchaseUnit, 'purchase_quantity' => $purchaseQuantity, 'stock_per_purchase_unit' => $stockPerPurchaseUnit];
+            }
+            $lines[(int) $line['item_id']] = [
+                'item_id' => (int) $line['item_id'],
+                'quantity' => $quantity,
+                'unit_price_cents' => $price,
+                'subtotal_cents' => intdiv($purchaseQuantity * $price + 500, 1000),
+            ] + $conversion;
         }
         if (! $lines) {
             throw ValidationException::withMessages(['lines' => 'Adicione pelo menos um insumo.']);
@@ -147,8 +170,17 @@ class InventoryPurchases
 
     public function reviewHash(object $purchase, iterable $lines): string
     {
+        $reviewLines = collect($lines)->map(function (object $line): array {
+            $values = [$line->id, $line->item_id, $line->item_name, $line->unit, $line->quantity, $line->unit_price_cents, $line->subtotal_cents, $line->freight_cents, $line->discount_cents, $line->total_cents];
+            if ($line->purchase_unit !== null) {
+                array_push($values, $line->purchase_unit, $line->purchase_quantity, $line->stock_per_purchase_unit);
+            }
+
+            return $values;
+        })->all();
+
         return hash('sha256', json_encode([$purchase->id, $purchase->tenant_id, $purchase->store_id, $purchase->supplier_id, $purchase->supplier_name, $purchase->status,
-            $purchase->reference, $purchase->purchased_on, $purchase->notes, $purchase->total_cents, $purchase->revision, collect($lines)->map(fn ($line) => [$line->id, $line->item_id, $line->item_name, $line->unit, $line->quantity, $line->unit_price_cents, $line->subtotal_cents, $line->freight_cents, $line->discount_cents, $line->total_cents])->all()], JSON_THROW_ON_ERROR));
+            $purchase->reference, $purchase->purchased_on, $purchase->notes, $purchase->total_cents, $purchase->revision, $reviewLines], JSON_THROW_ON_ERROR));
     }
 
     public function receiptLines(int $purchaseId): Collection

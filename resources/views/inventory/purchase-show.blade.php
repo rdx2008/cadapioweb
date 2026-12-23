@@ -18,15 +18,20 @@
         <p>{{ \Illuminate\Support\Carbon::parse($purchase->purchased_on)->format('d/m/Y') }} · Referência {{ $purchase->reference ?? 'Não informada' }} · Versão {{ $purchase->revision }}</p>
         @if($purchase->notes)<p>{{ $purchase->notes }}</p>@endif
         <div class="table-scroll"><table>
-            <thead><tr><th>Insumo</th><th>Pedido</th><th>Recebido</th><th>{{ $purchase->status === 'closed_partial' ? 'Saldo encerrado' : 'Pendente' }}</th><th>Preço unitário</th><th>Frete</th><th>Desconto</th><th>Custo da linha</th></tr></thead>
+            <thead><tr><th>Insumo</th><th>Pedido em unidade de estoque</th><th>Recebido</th><th>{{ $purchase->status === 'closed_partial' ? 'Saldo encerrado' : 'Pendente' }}</th><th>Preço por unidade de compra</th><th>Frete</th><th>Desconto</th><th>Custo da linha</th></tr></thead>
             <tbody>
                 @foreach($lines as $line)
                     <tr>
                         <td>{{ $line->item_name }}</td>
-                        <td>{{ $quantity($line->quantity) }} {{ $line->unit }}</td>
+                        <td>
+                            {{ $quantity($line->quantity) }} {{ $line->unit }}
+                            @if($line->purchase_unit !== null)
+                                <br><small>{{ $quantity($line->purchase_quantity) }} × {{ $line->purchase_unit }}</small>
+                            @endif
+                        </td>
                         <td>{{ $quantity($line->quantity_received) }} {{ $line->unit }}</td>
                         <td>{{ $purchase->status === 'cancelled' ? '—' : $quantity($line->quantity_pending).' '.$line->unit }}</td>
-                        <td>{{ $money($line->unit_price_cents) }}</td>
+                        <td>{{ $money($line->unit_price_cents) }} / {{ $line->purchase_unit ?? $line->unit }}</td>
                         <td>{{ $money($line->freight_cents) }}</td>
                         <td>{{ $money($line->discount_cents) }}</td>
                         <td>{{ $money($line->total_cents) }}</td>
@@ -46,7 +51,7 @@
     @if(in_array($purchase->status, ['draft', 'partial'], true))
         <section class="card">
             <h2>Registrar entrega</h2>
-            <p>Informe o que chegou nesta entrega. A quantidade recebida e sua parte no custo da compra entram no estoque.</p>
+            <p>Informe quanto chegou na unidade de estoque indicada para cada insumo. A quantidade recebida e sua parte no custo da compra entram no estoque.</p>
             @if($purchase->status === 'draft')
                 <p><a href="{{ route('purchases.edit', $purchase->id) }}">Editar itens e valores antes do primeiro recebimento</a></p>
             @endif
@@ -61,6 +66,9 @@
                             <input name="quantities[{{ $line->id }}]" inputmode="decimal" maxlength="15" placeholder="Ex. 1,500"
                                 value="{{ is_string(old('quantities.'.$line->id)) ? old('quantities.'.$line->id) : '' }}">
                             <small>Pendente {{ $quantity($line->quantity_pending) }} {{ $line->unit }}</small>
+                            @if($line->purchase_unit !== null)
+                                <small>1 {{ $line->purchase_unit }} = {{ $quantity($line->stock_per_purchase_unit) }} {{ $line->unit }}</small>
+                            @endif
                         </label>
                     @endif
                 @endforeach
