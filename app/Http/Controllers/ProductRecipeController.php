@@ -39,7 +39,8 @@ class ProductRecipeController extends Controller
     public function save(Request $request, int $id, Inventory $inventory, ProductRecipes $recipes): RedirectResponse
     {
         $data = $request->validate(['target' => 'required|string|max:64', 'revision' => 'required|integer|min:0|max:1000000', 'context_hash' => 'required|string|size:64', 'request_key' => 'required|uuid', 'confirmed' => 'accepted',
-            'reason' => 'required|string|max:500', 'lines' => 'nullable|array|max:50', 'lines.*' => 'array:item_id,quantity', 'lines.*.item_id' => 'nullable|integer|min:1|distinct', 'lines.*.quantity' => 'nullable|string|max:15']);
+            'reason' => 'required|string|max:500', 'lines' => 'nullable|array|max:50', 'lines.*' => 'array:item_id,quantity,portion_unit,yield_percent', 'lines.*.item_id' => 'nullable|integer|min:1|distinct', 'lines.*.quantity' => 'nullable|string|max:15',
+            'lines.*.portion_unit' => 'nullable|in:un,kg,g,l,ml', 'lines.*.yield_percent' => 'nullable|string|max:7']);
         DB::transaction(function () use ($request, $id, $inventory, $recipes, $data): void {
             $user = $inventory->member($request->user(), true);
             $product = DB::table('products')->where('tenant_id', $user->tenant_id)->where('id', $id)->lockForUpdate()->firstOrFail();

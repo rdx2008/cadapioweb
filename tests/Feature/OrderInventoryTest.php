@@ -72,6 +72,50 @@ class OrderInventoryTest extends TestCase
         $this->assertDatabaseCount('inventory_movements', 1);
     }
 
+    public function test_preparation_yield_converts_the_portion_for_both_cost_and_stock_consumption(): void
+    {
+        $f = $this->fixture();
+        DB::table('inventory_items')->where('id', $f['item'])->update(['stock_value_cents' => 5000, 'average_cost_micros' => 5000000]);
+        $product = DB::table('products')->find($f['product']);
+        $recipes = app(ProductRecipes::class);
+        $path = route('recipes.save', $f['product']);
+        $input = [
+            'target' => 'base',
+            'revision' => 1,
+            'context_hash' => $recipes->context($product, 'base', $recipes->targets($product)),
+            'request_key' => (string) Str::uuid(),
+            'confirmed' => 1,
+            'reason' => 'Rendimento medido',
+            'lines' => [['item_id' => $f['item'], 'quantity' => '200', 'portion_unit' => 'g', 'yield_percent' => '80']],
+        ];
+        $this->post($path, $input)->assertSessionHasNoErrors();
+        $this->post($path, $input)->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('product_recipe_revisions', 2);
+        $this->assertDatabaseCount('inventory_movements', 0);
+
+        $this->get(route('recipes.edit', $f['product']))->assertOk()->assertSee('0,250 kg de estoque')->assertSee('200,000 g de porção')->assertSee('R$ 1,2500')
+            ->assertSee('value="200,000"', false)->assertSee('value="80,000"', false);
+        $order = $this->posOrder($f, [['product_id' => $f['product'], 'quantity' => 2]]);
+        $this->assertSame(500, json_decode($order->inventory_plan, true)['items'][0]['quantity']);
+        $this->post('/orders/'.$order->id.'/status', ['status' => 'preparing'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('inventory_movements', ['order_id' => $order->id, 'quantity' => 500, 'value_cents' => 250, 'kind' => 'out']);
+
+        $input['revision'] = 2;
+        $input['request_key'] = (string) Str::uuid();
+        $input['lines'][0]['portion_unit'] = 'ml';
+        $this->post($path, $input)->assertSessionHasErrors('lines');
+        $input['lines'][0]['portion_unit'] = 'g';
+        $input['lines'][0]['yield_percent'] = '0';
+        $this->post($path, $input)->assertSessionHasErrors('lines.0.yield_percent');
+        $this->assertDatabaseCount('product_recipe_revisions', 2);
+
+        $input['lines'][0]['quantity'] = '1';
+        $input['lines'][0]['yield_percent'] = '80';
+        $this->post($path, $input)->assertSessionHasNoErrors();
+        $line = json_decode(DB::table('product_recipes')->value('lines'), true)[0];
+        $this->assertSame(2, $line['quantity']);
+    }
+
     public function test_shortage_or_audit_failure_rolls_back_all_ingredients_and_production_state(): void
     {
         $f = $this->fixture();
